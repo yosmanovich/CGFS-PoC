@@ -1,0 +1,51 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: deploy
+    displayName: Deploy after building
+    type: boolean
+    default: true
+  - name: azureServiceConnection
+    displayName: Existing Azure Resource Manager service connection
+    type: string
+    default: configure-for-deployment
+  - name: environmentName
+    type: string
+    default: demo
+  - name: location
+    type: string
+    default: eastus2
+  - name: staticWebAppLocation
+    type: string
+    default: eastus2
+  - name: foundryProjectEndpoint
+    type: string
+    default: configure-for-deployment
+  - name: foundryResourceId
+    type: string
+    default: configure-for-deployment
+  - name: foundryAgentName
+    displayName: Existing Foundry agent name
+    type: string
+    default: configure-for-deployment
+  - name: foundryClassificationModel
+    type: string
+    default: gpt-5-mini
+
+pool:
+  vmImage: ubuntu-22.04
+
+stages:
+  - template: .ado/build.yml
+  - ${{ if eq(parameters.deploy, true) }}:
+      - template: .ado/deploy.yml
+        parameters:
+          azureServiceConnection: ${{ parameters.azureServiceConnection }}
+          environmentName: ${{ parameters.environmentName }}
+          location: ${{ parameters.location }}
+          staticWebAppLocation: ${{ parameters.staticWebAppLocation }}
+          foundryProjectEndpoint: ${{ parameters.foundryProjectEndpoint }}
+          foundryResourceId: ${{ parameters.foundryResourceId }}
+          foundryAgentName: ${{ parameters.foundryAgentName }}
+          foundryClassificationModel: ${{ parameters.foundryClassificationModel }}

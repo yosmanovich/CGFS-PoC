@@ -1,0 +1,76 @@
+trigger: none
+pr: none
+
+parameters:
+  - name: azureServiceConnection
+    displayName: Existing Azure Resource Manager service connection
+    type: string
+    default: configure-for-deployment
+  - name: environmentName
+    type: string
+    default: demo
+  - name: location
+    type: string
+    default: eastus2
+  - name: staticWebAppLocation
+    type: string
+    default: eastus2
+  - name: foundryProjectEndpoint
+    type: string
+    default: configure-for-deployment
+  - name: foundryResourceId
+    type: string
+    default: configure-for-deployment
+  - name: foundryAgentName
+    displayName: Existing Foundry agent name
+    type: string
+    default: configure-for-deployment
+  - name: foundryClassificationModel
+    type: string
+    default: gpt-5-mini
+
+pool:
+  vmImage: ubuntu-22.04
+
+stages:
+  - stage: Infrastructure
+    displayName: Deploy infrastructure only
+    jobs:
+      - job: DeployInfrastructure
+        timeoutInMinutes: 60
+        variables:
+          deploymentOutputs: $(Pipeline.Workspace)/infrastructure/deployment.json
+        steps:
+          - checkout: self
+            clean: true
+          - task: AzureCLI@2
+            displayName: Validate and deploy infrastructure, access, and sample data
+            inputs:
+              azureSubscription: ${{ parameters.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: inlineScript
+              workingDirectory: $(Build.SourcesDirectory)
+              inlineScript: |
+                . ./scripts/deployment-common.ps1
+                Invoke-CheckedCommand az @('bicep', 'install', '--version', 'v0.48.1', '--only-show-errors')
+                ./scripts/deploy.ps1 -Stage Infrastructure `
+                  -Location $env:INSTALL_LOCATION `
+                  -EnvironmentName $env:INSTALL_ENVIRONMENT `
+                  -StaticWebAppLocation $env:INSTALL_SWA_LOCATION `
+                  -FoundryProjectEndpoint $env:INSTALL_FOUNDRY_ENDPOINT `
+                  -FoundryResourceId $env:INSTALL_FOUNDRY_RESOURCE `
+                  -FoundryAgentName $env:INSTALL_FOUNDRY_AGENT `
+                  -FoundryClassificationModel $env:INSTALL_FOUNDRY_MODEL `
+                  -DeploymentOutputsPath $env:INSTALL_OUTPUTS
+            env:
+              INSTALL_LOCATION: ${{ parameters.location }}
+              INSTALL_ENVIRONMENT: ${{ parameters.environmentName }}
+              INSTALL_SWA_LOCATION: ${{ parameters.staticWebAppLocation }}
+              INSTALL_FOUNDRY_ENDPOINT: ${{ parameters.foundryProjectEndpoint }}
+              INSTALL_FOUNDRY_RESOURCE: ${{ parameters.foundryResourceId }}
+              INSTALL_FOUNDRY_AGENT: ${{ parameters.foundryAgentName }}
+              INSTALL_FOUNDRY_MODEL: ${{ parameters.foundryClassificationModel }}
+              INSTALL_OUTPUTS: $(deploymentOutputs)
+          - publish: $(deploymentOutputs)
+            artifact: infrastructure
+            displayName: Retain sanitized infrastructure deployment outputs

@@ -1,0 +1,29 @@
+{
+  "IsEncrypted": false,
+  "Values": {
+    "AzureWebJobsStorage": "UseDevelopmentStorage=true",
+    "FUNCTIONS_WORKER_RUNTIME": "python",
+    "CHAT_PROCESS_MODE": "sync",
+    "CHAT_TOOL_MODE": "agent_native",
+    "languageWorkers__python__defaultExecutablePath": "c:\\ai-demo-mvp\\functions\\chat_api\\.venv\\Scripts\\python.exe",
+    "CHAT_SYSTEM_PROMPT": "",
+    "FOUNDRY_CREDENTIAL_MODE": "azurecli",
+    "FOUNDRY_PROJECT_ENDPOINT": "",
+    "FOUNDRY_AGENT_NAME": "ai-demo-mvp-chat-agent",
+    "FOUNDRY_AGENT_VERSION": "",
+    "FOUNDRY_CHAT_COMPLETIONS_URL": "",
+    "FOUNDRY_ENDPOINT": "",
+    "FOUNDRY_DEPLOYMENT": "",
+    "FOUNDRY_API_KEY": "",
+    "FOUNDRY_API_VERSION": "2024-10-21",
+    "OPENAI_API_VERSION": "2024-10-21",
+    "DATA_TOOL_INVOICE_SEARCH_URL": "http://localhost:7072/api/invoice-search",
+    "DATA_TOOL_VOUCHER_SEARCH_URL": "http://localhost:7072/api/voucher-search",
+    "DATA_TOOL_VOUCHER_GET_URL": "http://localhost:7072/api/voucher-get",
+    "DATA_TOOL_ATTACHMENTS_URL": "http://localhost:7072/api/attachments",
+    "COSMOS_ENDPOINT": "",
+    "COSMOS_KEY": "",
+    "COSMOS_DATABASE": "chatdb",
+    "COSMOS_CONTAINER": "conversations"
+  }
+}

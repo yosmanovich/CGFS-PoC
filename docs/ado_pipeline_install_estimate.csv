@@ -1,0 +1,35 @@
+Work Item Type,Title,Description, Expected Hours
+User Story,Confirm installation readiness,As the CGFS installation lead I want an agreed deployment baseline so that my team can install a supported demo.,
+Task,Agree installation scope and support responsibilities,Hold a kickoff for CGFS-operated standalone demo environment.,1
+Task,Review guide and deployment baseline,Review naming and model defaults; hosting and deployment paths; storage and Cosmos authentication; networking; and deployment-output handling against the selected revision.,2
+Task,Review subscription policy and deployment readiness,Review region availability and service capacity; resource providers; naming constraints; storage access policy; and network reachability.,2
+User Story,Prepare the CGFS deployment workstation,As the CGFS installer I want working tools and access so that I can execute the approved deployment steps.,
+Task,Support workstation and tool verification,Guide checks for PowerShell execution and Azure CLI; Bicep; Node and npm; Python; and Functions Core Tools if required by the approved deployment path.,0.75
+Task,Support subscription selection and permissions checks,Guide CGFS authentication and verification of deployment and role-assignment permissions.,1.5
+Task,Review installation parameter sheet,Review region and environment name plus existing Foundry project endpoint and model deployment name and Foundry resource ID.,0.75
+User Story,Provision the demo infrastructure,As the CGFS platform engineer I want deployment support so that I can provision the agreed resources in my subscription.,
+Task,Review CGFS preflight results and deployment command,Review CGFS-run Bicep validation or what-if results and the approved command before execution.,1.5
+Task,Provide attended infrastructure deployment support,Support CGFS-run resource-group and infrastructure deployment.,2
+Task,Review deployed resources and outputs,Review the resource inventory and output values required by subsequent installation steps.,1.5
+User Story,Configure application identity and runtime access,As the CGFS administrator I want the deployed apps to reach their dependencies so that the demo works without unauthorized configuration changes.,
+Task,Support Foundry managed-identity role assignment,Review managed identity and existing Foundry resource scope and guide automatic or manual Cognitive Services User assignment.,1
+Task,Review Function App runtime dependency settings,Review configured Foundry endpoint and model plus data API URL and storage and Cosmos and Key Vault references as applicable.,1.5
+Task,Support network and data-plane connectivity checks,Guide checks for dependency reachability and required data-plane authorization under approved network policy.,1
+User Story,Make demo sample data available,As the CGFS installer I want a verified sample-data source so that demo searches return expected results.,
+Task,Support sample-data upload or approved bundled-data path,Guide upload to data-files/invoices.json where permitted or document explicit acceptance of the bundled source.,1
+Task,Review sample-data configuration and test expectations,Confirm selected source configuration and agree a known sample voucher and expected retrieval outcome.,1
+User Story,Deploy both backend applications,As the CGFS installer I want backend deployment guidance so that I can publish and start both Function Apps.,
+Task,Review backend packaging and publish approach,Check CGFS-selected Function deployment method and Python runtime and package dependencies against the approved baseline.,1.5
+Task,Support CGFS publishing both Function Apps,Provide one attended CGFS-run deployment session covering chat_api and data_tool_api.,2
+Task,Review Function startup and dependency health,Review runtime startup and required route availability and application dependency failures.,1.5
+User Story,Deploy and connect the frontend,As the CGFS installer I want the browser app connected to the deployed chat API so that users can access the demo.,
+Task,Support frontend production build and deployment,Guide CGFS configuration of chat and attachment API URLs and production build and Static Web App publish.,1.5
+Task,Support CORS and browser connectivity validation,Guide browser checks and review actual Static Web App origin against backend allowed origins.,1
+User Story,Validate the CGFS-operated installation,As the CGFS acceptance owner I want evidence of working demo flows so that I can accept the installation.,
+Task,Support end-to-end demo smoke tests,Guide browser chat and known voucher retrieval and conversation history and one attachment scenario where enabled in the agreed baseline.,1.5
+Task,Review monitoring evidence and perform one configuration retest,Guide Application Insights review for tested requests and support one retest after CGFS configuration corrections.,1.5
+Task,Review acceptance evidence and outstanding issues,Review pass and fail results and resource inventory with the CGFS acceptance owner.,1
+User Story,Transfer operations and provide bounded post-install support,As the CGFS operator I want an installation handover and short support window so that my team can operate and troubleshoot the demo.,
+Task,Deliver installation handover and troubleshooting walkthrough,Walk through environment inventory and configuration ownership and common Foundry and CORS and data and runtime symptoms.,1
+Task,Review recovery and cleanup precautions,Explain rerun or redeploy approach and resource-group deletion impacts for this demo.,1
+Task,Provide timeboxed post-install support and closeout,Reserve up to three active support person-hours over five business days for installation-related follow-up and issue closeout.,3
