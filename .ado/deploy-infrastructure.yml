@@ -44,6 +44,13 @@ stages:
             scriptLocation: inlineScript
             workingDirectory: $(Build.SourcesDirectory)
             inlineScript: |
+              $storageAccount = az deployment group show `
+                --resource-group "${{ variables.resourceGroupName }}" `
+                --name main `
+                --query "properties.outputs.storageAccountName.value" -o tsv
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve deployed storage account name.' }
+              if ([string]::IsNullOrWhiteSpace($storageAccount)) { throw 'Deployment main did not return storageAccountName.' }
+
               $storageKey = az storage account keys list `
                 --resource-group "${{ variables.resourceGroupName }}" `
                 --account-name $storageAccount `
