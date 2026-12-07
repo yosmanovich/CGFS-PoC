@@ -90,8 +90,14 @@ stages:
               if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve deployed managed identity principal ID.' }
               if ([string]::IsNullOrWhiteSpace($identityPrincipalId)) { throw 'Deployment main did not return managedIdentityPrincipalId.' }
               
-              # Replace with your Foundry resource ID
-              $foundryResourceId = "/subscriptions/${{ variables.subscriptionId }}/resourceGroups/${{ variables.resourceGroupName }}/providers/Microsoft.CognitiveServices/accounts/${{ variables.foundryAccount }}"
+              $foundryResourceIds = @(az resource list `
+                --name "${{ variables.foundryAccount }}" `
+                --resource-type Microsoft.CognitiveServices/accounts `
+                --query "[].id" -o tsv)
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to look up the Foundry account resource ID.' }
+              if ($foundryResourceIds.Count -eq 0) { throw 'Foundry account was not found in the service connection subscription. Check foundryAccount and the selected subscription.' }
+              if ($foundryResourceIds.Count -ne 1) { throw 'Multiple Foundry accounts match foundryAccount. Specify a unique account name in the selected subscription.' }
+              $foundryResourceId = $foundryResourceIds[0]
               
               az role assignment create `
                 --assignee-object-id $identityPrincipalId `

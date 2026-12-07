@@ -127,7 +127,7 @@ Create a separate pipeline using `/.ado/deploy-infrastructure.yml` to provision 
 update infrastructure without building or publishing either Function App or the
 frontend. It is manually queued, has no dependency on the application Build
 stage or artifacts. Configure the service connection, resource group name,
-environment name, location, Foundry project endpoint, and `foundryResourceId` in
+environment name, location, Foundry project endpoint, and `foundryAccount` in
 [`demo-variables.yml`](../.ado/Environment/demo-variables.yml).
 
 Authorize the new pipeline to use the service connection. The same Azure
@@ -152,8 +152,10 @@ After deployment, two separate steps use the saved Bicep outputs:
 1. Create the `data-files` container if needed and upload `invoices.json` using
    `--auth-mode login`. Reruns **overwrite the supplied sample-data blob**.
 2. Grant the deployed managed identity **Cognitive Services User** on the
-   existing Foundry account identified by `foundryResourceId`. Replace its
-   `configure-for-deployment` placeholder with the full account ARM resource ID.
+   existing Foundry account identified by `foundryAccount`. The pipeline looks
+   up its full ARM resource ID in the service connection's selected subscription,
+   independently of the application's resource group. No match or multiple
+   matches fail the step; cross-subscription Foundry accounts are not resolved.
    The grant uses the identity's object ID without requiring a Graph lookup.
 
 The pipeline does not apply the deployment script's post-deployment CORS
