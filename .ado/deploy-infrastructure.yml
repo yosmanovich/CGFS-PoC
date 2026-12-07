@@ -87,14 +87,18 @@ stages:
                 --resource-group ${{ variables.resourceGroupName }} `
                 --name main `
                 --query "properties.outputs.managedIdentityPrincipalId.value" -o tsv
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve deployed managed identity principal ID.' }
+              if ([string]::IsNullOrWhiteSpace($identityPrincipalId)) { throw 'Deployment main did not return managedIdentityPrincipalId.' }
               
               # Replace with your Foundry resource ID
               $foundryResourceId = "/subscriptions/${{ variables.subscriptionId }}/resourceGroups/${{ variables.resourceGroupName }}/providers/Microsoft.CognitiveServices/accounts/${{ variables.foundryAccount }}"
               
               az role assignment create `
-                --assignee $identityPrincipalId `
+                --assignee-object-id $identityPrincipalId `
+                --assignee-principal-type ServicePrincipal `
                 --role "Cognitive Services User" `
                 --scope $foundryResourceId
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to grant Foundry access.' }
 
         - publish: $(deploymentOutputs)
           artifact: infrastructure
