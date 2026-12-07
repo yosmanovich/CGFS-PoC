@@ -20,16 +20,21 @@ stages:
         - task: AzureResourceManagerTemplateDeployment@3
           displayName: Deploy infrastructure
           inputs:
+            deploymentScope: Resource Group
             azureResourceManagerConnection: ${{ variables.azureServiceConnection }}
             subscriptionId: ${{ variables.subscriptionId }}
+            action: Create Or Update Resource Group
             resourceGroupName: ${{ variables.resourceGroupName }}
-            deploymentName: 'my-deployment'
-            templateFile: 'infra/main.bicep'
-            parametersFile: 'infra/main.bicepparam'
+            location: ${{ variables.Location }}
+            deploymentName: main
+            templateLocation: Linked artifact
+            csmFile: 'infra/main.bicep'
+            csmParametersFile: 'infra/main.bicepparam'
+            deploymentMode: Incremental
             overrideParameters: >-
-                  -environmentName "${{ variables.environmentName }}"
-                  -location "${{ variables.Location }}"
-                  -foundryProjectEndpoint "${{ variables.foundryProjectEndpoint }}"            
+              -environmentName "${{ variables.environmentName }}"
+              -location "${{ variables.Location }}"
+              -foundryProjectEndpoint "${{ variables.foundryProjectEndpoint }}"
           
         - task: AzureCLI@2
           displayName: Upload sample data

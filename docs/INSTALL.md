@@ -139,9 +139,11 @@ The service connection also needs **Storage Blob Data Contributor** on the
 target storage account (or inherited from its resource group/subscription) and
 permission to create role assignments on the existing Foundry account.
 
-The pipeline pins Bicep to `v0.48.1`, creates the configured resource group,
-and runs `az deployment group validate` followed by `az deployment group create`
-using [`infra/main.bicep`](../infra/main.bicep) and
+The pipeline uses `AzureResourceManagerTemplateDeployment@3` at resource-group
+scope with incremental deployment mode and deployment name `main`.
+The task's `location` input specifies the resource group location independently
+of the Bicep `location` override; both use the configured `Location` variable.
+The task loads [`infra/main.bicep`](../infra/main.bicep) and
 [`infra/main.bicepparam`](../infra/main.bicepparam). Only `environmentName`,
 `location`, and `foundryProjectEndpoint` are overridden; agent, model, credential
 mode, and Static Web App location use the Bicep parameter file or template defaults.
