@@ -1,0 +1,83 @@
+trigger: none
+pr: none
+
+variables:
+- template: 'Environment/demo-variables.yml'
+
+pool:
+  vmImage: ubuntu-22.04
+
+stages:
+  - stage: Infrastructure
+    displayName: Deploy infrastructure only
+    jobs:
+      - job: DeployInfrastructure
+        timeoutInMinutes: 60
+        variables:
+          deploymentOutputs: $(Pipeline.Workspace)/infrastructure/deployment.json
+
+        steps:
+        - task: AzureResourceManagerTemplateDeployment@3
+          displayName: Deploy infrastructure
+          inputs:
+            azureResourceManagerConnection: ${{ variables.azureServiceConnection }}
+            subscriptionId: ${{ variables.subscriptionId }}
+            resourceGroupName: ${{ variables.resourceGroupName }}
+            deploymentName: 'my-deployment'
+            templateFile: 'infra/main.bicep'
+            parametersFile: 'infra/main.bicepparam'
+            overrideParameters: >-
+                  -environmentName "${{ variables.environmentName }}"
+                  -location "${{ variables.Location }}"
+                  -foundryProjectEndpoint "${{ variables.foundryProjectEndpoint }}"            
+          
+        - task: AzureCLI@2
+          displayName: Upload sample data
+          inputs:
+            azureSubscription: ${{ variables.azureServiceConnection }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            workingDirectory: $(Build.SourcesDirectory)
+            inlineScript: |
+              $storageAccount = az deployment group show `
+                --resource-group ${{ variables.resourceGroupName }} `
+                --name main `
+                --query "properties.outputs.storageAccountName.value" -o tsv
+              
+              az storage container create `
+                --account-name $storageAccount `
+                --name data-files `
+                --auth-mode login
+              
+              az storage blob upload `
+                --account-name $storageAccount `
+                --container-name data-files `
+                --name invoices.json `
+                --file functions/data_tool_api/sample_data/invoices.json `
+                --auth-mode login
+
+              
+        - task: AzureCLI@2
+          displayName: Grant Foundry access
+          inputs:
+            azureSubscription: ${{ variables.azureServiceConnection }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            workingDirectory: $(Build.SourcesDirectory)
+            inlineScript: |
+              $identityPrincipalId = az deployment group show `
+                --resource-group ${{ variables.resourceGroupName }} `
+                --name main `
+                --query "properties.outputs.managedIdentityPrincipalId.value" -o tsv
+              
+              # Replace with your Foundry resource ID
+              $foundryResourceId = "/subscriptions/${{ variables.subscriptionId }}/resourceGroups/${{ variables.resourceGroupName }}/providers/Microsoft.CognitiveServices/accounts/${{ variables.foundryAccount }}"
+              
+              az role assignment create `
+                --assignee $identityPrincipalId `
+                --role "Cognitive Services User" `
+                --scope $foundryResourceId
+
+        - publish: $(deploymentOutputs)
+          artifact: infrastructure
+          displayName: Retain sanitized infrastructure deployment outputs

@@ -123,29 +123,45 @@ commands are needed when prerequisites are met.
 
 ### Infrastructure-only pipeline
 
-Create a separate pipeline using `/deploy-infrastructure.yml` to provision or
+Create a separate pipeline using `/.ado/deploy-infrastructure.yml` to provision or
 update infrastructure without building or publishing either Function App or the
 frontend. It is manually queued, has no dependency on the application Build
-stage or artifacts, and uses the same service connection and runtime parameters
-listed above, except for `deploy`, which is not needed.
+stage or artifacts. Configure the service connection, resource group name,
+environment name, location, Foundry project endpoint, and `foundryResourceId` in
+[`demo-variables.yml`](../.ado/Environment/demo-variables.yml).
 
 Authorize the new pipeline to use the service connection. The same Azure
-permissions and existing Foundry project, account, model, and agent prerequisites
+infrastructure provisioning permissions and existing Foundry project, model, and agent prerequisites
 apply. The infrastructure-only agent needs PowerShell 7, Azure CLI, and access
 to Azure management, storage, and the Bicep CLI download; Node and Python builds
 are not required.
+The service connection also needs **Storage Blob Data Contributor** on the
+target storage account (or inherited from its resource group/subscription) and
+permission to create role assignments on the existing Foundry account.
 
-The pipeline pins Bicep to `v0.48.1` and invokes
-[`scripts/deploy.ps1`](../scripts/deploy.ps1) with `-Stage Infrastructure`.
-This creates the resource group, validates and deploys
-[`infra/main.bicep`](../infra/main.bicep), grants the managed identity Foundry
-access, **overwrites the supplied sample-data blob**, and configures both Function
-Apps' CORS origins. A successful run publishes sanitized resource names, endpoints,
+The pipeline pins Bicep to `v0.48.1`, creates the configured resource group,
+and runs `az deployment group validate` followed by `az deployment group create`
+using [`infra/main.bicep`](../infra/main.bicep) and
+[`infra/main.bicepparam`](../infra/main.bicepparam). Only `environmentName`,
+`location`, and `foundryProjectEndpoint` are overridden; agent, model, credential
+mode, and Static Web App location use the Bicep parameter file or template defaults.
+After deployment, two separate steps use the saved Bicep outputs:
+
+1. Create the `data-files` container if needed and upload `invoices.json` using
+   `--auth-mode login`. Reruns **overwrite the supplied sample-data blob**.
+2. Grant the deployed managed identity **Cognitive Services User** on the
+   existing Foundry account identified by `foundryResourceId`. Replace its
+   `configure-for-deployment` placeholder with the full account ARM resource ID.
+   The grant uses the identity's object ID without requiring a Graph lookup.
+
+The pipeline does not apply the deployment script's post-deployment CORS
+configuration; complete that separately or through the full installer.
+A successful run publishes resource names, endpoints,
 and identity information as `deployment.json` in the `infrastructure` artifact.
 It does not publish an application-ready verification summary or run application
 smoke tests: newly provisioned apps still need application code deployment.
 
-Use the same subscription and `environmentName` as the full installation pipeline
+Use the same subscription, resource group, and `environmentName` as the full installation pipeline
 to target the same resources. Do not run these pipelines concurrently for the
 same environment. Existing app configuration is reapplied from Bicep; this is not
 a read-only infrastructure check.

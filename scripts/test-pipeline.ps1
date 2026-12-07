@@ -30,7 +30,7 @@ $fixture = @{
     managedIdentityPrincipalId = '00000000-0000-0000-0000-000000000001'
 }
 $calls = New-Object 'System.Collections.Generic.List[object]'
-$azureState = @{ failGroup = $false; missingOutput = $false }
+$azureState = @{ failGroup = $false; missingOutput = $false; failContainer = $false; failRole = $false }
 
 function az {
     $arguments = @($args)
@@ -42,6 +42,11 @@ function az {
     }
     if ($command -like 'group create *' -and $azureState.failGroup) {
         $global:LASTEXITCODE = 7
+        return
+    }
+    if (($command -like 'storage container create *' -and $azureState.failContainer) -or
+        ($command -like 'role assignment create *' -and $azureState.failRole)) {
+        $global:LASTEXITCODE = 6
         return
     }
     if ($command -like 'deployment group create *') {
@@ -118,6 +123,97 @@ try {
     } 'not recognized'
     $azureState.failGroup = $false
     Write-Host 'PASS: failed or missing native commands cannot report success.'
+
+    $pipelinePath = Join-Path (Split-Path -Parent $PSScriptRoot) '.ado/deploy-infrastructure.yml'
+    $pipelineText = Get-Content -LiteralPath $pipelinePath -Raw
+    $inlineMatch = [regex]::Match($pipelineText, '(?ms)^              inlineScript: \|\r?\n(?<script>.*?)^            env:')
+    Assert-Test $inlineMatch.Success 'Infrastructure pipeline must contain the Bicep deployment script.'
+    $inlineScript = [scriptblock]::Create(($inlineMatch.Groups['script'].Value -replace '(?m)^                ', ''))
+    $inlineMatches = [regex]::Matches($pipelineText, '(?ms)^              inlineScript: \|\r?\n(?<script>.*?)^            env:')
+    Assert-Test ($inlineMatches.Count -eq 3) 'Pipeline must deploy Bicep, upload sample data, then grant Foundry access.'
+    $uploadScript = [scriptblock]::Create(($inlineMatches[1].Groups['script'].Value -replace '(?m)^                ', ''))
+    $grantScript = [scriptblock]::Create(($inlineMatches[2].Groups['script'].Value -replace '(?m)^                ', ''))
+    $pipelineEnvironment = @{
+        INSTALL_LOCATION = 'eastus'
+        INSTALL_ENVIRONMENT = 'test'
+        INSTALL_RESOURCE_GROUP = 'rg-custom-infrastructure'
+        INSTALL_FOUNDRY_ENDPOINT = 'https://test.services.ai.azure.com/api/projects/test'
+        INSTALL_FOUNDRY_RESOURCE = '/subscriptions/test/resourceGroups/foundry/providers/Microsoft.CognitiveServices/accounts/test'
+        INSTALL_OUTPUTS = (Join-Path $testRoot 'infrastructure/deployment.json')
+    }
+    $previousEnvironment = @{}
+    Push-Location (Split-Path -Parent $PSScriptRoot)
+    try {
+        foreach ($name in $pipelineEnvironment.Keys) {
+            $previousEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+            [Environment]::SetEnvironmentVariable($name, $pipelineEnvironment[$name], 'Process')
+        }
+        $calls.Clear()
+        & $inlineScript
+        $pipelineOutputs = Read-DeploymentOutputs $pipelineEnvironment.INSTALL_OUTPUTS
+        Assert-Test ($pipelineOutputs.chatApiUrl -eq $fixture.chatApiUrl) 'Bicep pipeline must retain flattened deployment outputs.'
+        $deploymentCalls = @($calls | Where-Object { ($_ -join ' ') -like 'deployment group *' })
+        Assert-Test ($deploymentCalls.Count -eq 2) 'Bicep pipeline must validate and create the deployment.'
+        Assert-Test ($deploymentCalls[0][2] -eq 'validate' -and $deploymentCalls[1][2] -eq 'create') 'Validation must precede deployment.'
+        foreach ($call in $deploymentCalls) {
+            foreach ($argument in @(
+                'rg-custom-infrastructure', 'infra/main.bicep', 'infra/main.bicepparam',
+                'environmentName=test', 'location=eastus',
+                "foundryProjectEndpoint=$($pipelineEnvironment.INSTALL_FOUNDRY_ENDPOINT)"
+            )) {
+                Assert-Test ($call -contains $argument) "Bicep deployment must include '$argument'."
+            }
+            Assert-Test (-not (($call -join ' ') -match 'foundryAgentName=|foundryClassificationModel=|staticWebAppLocation=')) 'Unspecified parameters must retain Bicep defaults.'
+        }
+        Assert-Test (@($calls | Where-Object { ($_ -join ' ') -match '^role |^storage |^functionapp ' }).Count -eq 0) 'Bicep deployment step must leave post-deployment setup to subsequent steps.'
+        $calls.Clear()
+        & $uploadScript
+        & $grantScript
+        Assert-Test ($calls.Count -eq 3) 'Post-deployment steps must create the container, upload data, and grant access.'
+        Assert-Test (($calls[0] -join ' ') -like 'storage container create *') 'Container creation must precede upload.'
+        $upload = $calls[1]
+        Assert-Test (($upload -join ' ') -like 'storage blob upload *') 'Sample upload must follow container creation.'
+        foreach ($call in @($calls[0], $upload)) {
+            Assert-Test ($call -contains $fixture.storageAccountName) 'Sample data must target the deployed storage account.'
+            Assert-Test (($call -join ' ') -match '--auth-mode login') 'Storage operations must use the service connection login.'
+        }
+        Assert-Test ($upload -contains 'functions/data_tool_api/sample_data/invoices.json') 'Upload must use the supplied sample file.'
+        Assert-Test ($upload -contains '--overwrite') 'Reruns must replace the sample blob.'
+        $grant = $calls[2]
+        foreach ($argument in @(
+            '--assignee-object-id', $fixture.managedIdentityPrincipalId,
+            '--assignee-principal-type', 'ServicePrincipal',
+            'Cognitive Services User', $pipelineEnvironment.INSTALL_FOUNDRY_RESOURCE
+        )) {
+            Assert-Test ($grant -contains $argument) "Foundry grant must include '$argument'."
+        }
+        $calls.Clear()
+        $env:INSTALL_FOUNDRY_RESOURCE = 'configure-for-deployment'
+        Assert-TestThrows { & $grantScript } 'Configure foundryResourceId'
+        Assert-Test ($calls.Count -eq 0) 'Invalid Foundry scope must fail before invoking Azure.'
+        $env:INSTALL_FOUNDRY_RESOURCE = $pipelineEnvironment.INSTALL_FOUNDRY_RESOURCE
+        $azureState.failContainer = $true
+        Assert-TestThrows { & $uploadScript } 'az failed \(exit 6\)'
+        Assert-Test ($calls.Count -eq 1) 'Container creation failure must prevent upload.'
+        $azureState.failContainer = $false
+        $azureState.failRole = $true
+        Assert-TestThrows { & $grantScript } 'az failed \(exit 6\)'
+        $azureState.failRole = $false
+        $azureState.failGroup = $true
+        $calls.Clear()
+        Assert-TestThrows { & $inlineScript } 'az failed \(exit 7\)'
+        Assert-Test (@($calls | Where-Object { ($_ -join ' ') -like 'deployment group *' }).Count -eq 0) 'Failed group creation must stop Bicep deployment.'
+        $azureState.failGroup = $false
+        $azureState.missingOutput = $true
+        Assert-TestThrows { & $inlineScript } "Required deployment output 'chatApiUrl' is missing"
+        $azureState.missingOutput = $false
+    } finally {
+        foreach ($name in $previousEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $previousEnvironment[$name], 'Process')
+        }
+        Pop-Location
+    }
+    Write-Host 'PASS: infrastructure-only pipeline deploys Bicep, uploads sample data, grants Foundry access, and rejects failures.'
 
     $outputsPath = Join-Path $testRoot 'deployment.json'
     $parameters = @{

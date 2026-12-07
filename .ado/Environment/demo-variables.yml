@@ -1,0 +1,18 @@
+variables:
+  - name: azureServiceConnection
+    value: "CGFS-DevOps-FBA-BP-SP1"
+  
+  - name: environmentName
+    value: demo
+  
+  - name: Location
+    value: 'eastus'
+  
+  - name: resourceGroupName
+    value: rg-cgfs-demo
+
+  - name: foundryAccount
+    value: "wiyosmtestfoundry"
+
+  - name: foundryProjectEndpoint
+    value: "https://wiyosmtestfoundry.services.ai.azure.com/api/projects/AI-Test-proj"
