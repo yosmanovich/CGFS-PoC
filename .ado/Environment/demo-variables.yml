@@ -6,7 +6,7 @@ variables:
     value: demo
   
   - name: Location
-    value: 'eastus'
+    value: 'West US 2'
   
   - name: resourceGroupName
     value: rg-cgfs-demo
