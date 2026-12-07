@@ -143,6 +143,40 @@ stages:
                 --scope $foundryResourceId
               if ($LASTEXITCODE -ne 0) { throw 'Failed to grant Foundry access.' }
 
+        - task: AzureCLI@2
+          displayName: Export sanitized infrastructure deployment outputs
+          inputs:
+            azureSubscription: ${{ variables.azureServiceConnection }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            workingDirectory: $(Build.SourcesDirectory)
+            inlineScript: |
+              $ErrorActionPreference = 'Stop'
+              $outputJson = az deployment group show `
+                --resource-group "$env:INSTALL_RESOURCE_GROUP" `
+                --name main `
+                --query "properties.outputs" -o json
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve infrastructure deployment outputs.' }
+              $rawOutputs = $outputJson -join [Environment]::NewLine | ConvertFrom-Json
+              $outputs = [ordered]@{}
+              foreach ($name in @(
+                'resourceGroupName', 'storageAccountName', 'chatFunctionAppName',
+                'dataFunctionAppName', 'chatApiUrl', 'dataApiUrl',
+                'staticWebAppName', 'staticWebAppUrl', 'managedIdentityPrincipalId'
+              )) {
+                if (-not $rawOutputs) { throw 'Deployment main did not return outputs.' }
+                $property = $rawOutputs.PSObject.Properties[$name]
+                if (-not $property -or [string]::IsNullOrWhiteSpace([string]$property.Value.value)) {
+                  throw "Deployment main did not return required output '$name'."
+                }
+                $outputs[$name] = [string]$property.Value.value
+              }
+              New-Item -ItemType Directory -Path (Split-Path -Parent $env:INSTALL_OUTPUTS) -Force | Out-Null
+              $outputs | ConvertTo-Json | Set-Content -LiteralPath $env:INSTALL_OUTPUTS -Encoding utf8
+          env:
+            INSTALL_RESOURCE_GROUP: ${{ variables.resourceGroupName }}
+            INSTALL_OUTPUTS: $(deploymentOutputs)
+
         - publish: $(deploymentOutputs)
           artifact: infrastructure
           displayName: Retain sanitized infrastructure deployment outputs

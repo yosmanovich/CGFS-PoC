@@ -183,6 +183,11 @@ The pipeline does not apply the deployment script's post-deployment CORS
 configuration; complete that separately or through the full installer.
 A successful run publishes resource names, endpoints,
 and identity information as `deployment.json` in the `infrastructure` artifact.
+Before publishing, an Azure CLI step queries deployment `main` and writes the
+file to `$(deploymentOutputs)`, creating its parent directory as needed. Only an
+explicit allowlist of required non-secret outputs is exported as flat name/value
+pairs. Missing outputs or failed queries stop the step instead of publishing an
+incomplete artifact.
 It does not publish an application-ready verification summary or run application
 smoke tests: newly provisioned apps still need application code deployment.
 
