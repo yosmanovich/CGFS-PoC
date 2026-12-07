@@ -44,22 +44,28 @@ stages:
             scriptLocation: inlineScript
             workingDirectory: $(Build.SourcesDirectory)
             inlineScript: |
-              $storageAccount = az deployment group show `
-                --resource-group ${{ variables.resourceGroupName }} `
-                --name main `
-                --query "properties.outputs.storageAccountName.value" -o tsv
-              
+              $storageKey = az storage account keys list `
+                --resource-group "${{ variables.resourceGroupName }}" `
+                --account-name $storageAccount `
+                --query "[0].value" -o tsv
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve storage key.' }
+
+              Write-Host "##vso[task.setsecret]$storageKey"
+
               az storage container create `
                 --account-name $storageAccount `
                 --name data-files `
-                --auth-mode login
-              
+                --account-key $storageKey
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to create container.' }
+
               az storage blob upload `
                 --account-name $storageAccount `
                 --container-name data-files `
                 --name invoices.json `
                 --file functions/data_tool_api/sample_data/invoices.json `
-                --auth-mode login
+                --account-key $storageKey `
+                --overwrite
+              if ($LASTEXITCODE -ne 0) { throw 'Failed to upload sample data.' }
 
               
         - task: AzureCLI@2
