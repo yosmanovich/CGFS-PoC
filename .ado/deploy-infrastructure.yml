@@ -120,6 +120,12 @@ stages:
             scriptLocation: inlineScript
             workingDirectory: $(Build.SourcesDirectory)
             inlineScript: |
+
+              $roleId = az role definition list `
+                --name "${{ variables.CognitiveServicesUserName }}" `
+                --query "[].{Role:roleName,RoleDefinitionId:id}" `
+                --output tsv
+
               $identityPrincipalId = az deployment group show `
                 --resource-group ${{ variables.resourceGroupName }} `
                 --name main `
@@ -139,7 +145,7 @@ stages:
               az role assignment create `
                 --assignee-object-id $identityPrincipalId `
                 --assignee-principal-type ServicePrincipal `
-                --role "Cognitive Services User" `
+                --role-definition-id $roleId `
                 --scope $foundryResourceId
               if ($LASTEXITCODE -ne 0) { throw 'Failed to grant Foundry access.' }
 

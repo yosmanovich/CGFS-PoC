@@ -28,3 +28,6 @@ variables:
 
   - name: StorageAccountContributorName
     value: "az-dosdev-storageAccountContributor"
+
+  - name: CognitiveServicesUserName
+    value: "Cognitive Services User"
