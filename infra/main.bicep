@@ -27,6 +27,18 @@ param foundryAgentName string = 'aidemo-mvp-chat-agent'
 @description('Azure region for Static Web App (must support SWA)')
 param staticWebAppLocation string = 'eastus2'
 
+@description('Full role definition resource ID for managed identity Key Vault secret access')
+param keyVaultRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '4633458b-17de-408a-b874-0445c86b69e6')
+
+@description('Full role definition resource ID for managed identity blob access')
+param storageBlobRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', 'b7e6dc6d-f1e8-4753-8033-0f276bb0955b')
+
+@description('Full role definition resource ID for managed identity queue access')
+param storageQueueRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '974c5e8b-45b9-4653-ba55-5f855dd0fb88')
+
+@description('Full role definition resource ID for managed identity storage account management')
+param storageAccountRoleDefinitionId string = subscriptionResourceId('Microsoft.Authorization/roleDefinitions', '17d1049b-9a84-46fb-8f53-869881c3d3ab')
+
 // Naming
 var suffix = toLower(environmentName)
 var uniqueSuffix = uniqueString(resourceGroup().id, suffix)
@@ -205,65 +217,41 @@ resource storageConnectionSecret 'Microsoft.KeyVault/vaults/secrets@2023-07-01' 
 // Direct connection string — required for AzureWebJobsStorage on Consumption plans (Key Vault refs not supported)
 var storageConnectionString = 'DefaultEndpointsProtocol=https;AccountName=${storageAccount.name};AccountKey=${storageAccount.listKeys().keys[0].value};EndpointSuffix=${environment().suffixes.storage}'
 
-// Key Vault Secrets User role for managed identity
-var keyVaultSecretsUserRole = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  '4633458b-17de-408a-b874-0445c86b69e6'
-)
-
 resource kvRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(keyVault.id, managedIdentity.id, keyVaultSecretsUserRole)
+  name: guid(keyVault.id, managedIdentity.id, keyVaultRoleDefinitionId)
   scope: keyVault
   properties: {
-    roleDefinitionId: keyVaultSecretsUserRole
+    roleDefinitionId: keyVaultRoleDefinitionId
     principalId: managedIdentity.properties.principalId
     principalType: 'ServicePrincipal'
   }
 }
-
-// Storage Blob Data Owner role for managed identity (required for identity-based AzureWebJobsStorage)
-var storageBlobDataOwnerRole = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  'b7e6dc6d-f1e8-4753-8033-0f276bb0955b'
-)
 
 resource storageRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, managedIdentity.id, storageBlobDataOwnerRole)
+  name: guid(storageAccount.id, managedIdentity.id, storageBlobRoleDefinitionId)
   scope: storageAccount
   properties: {
-    roleDefinitionId: storageBlobDataOwnerRole
+    roleDefinitionId: storageBlobRoleDefinitionId
     principalId: managedIdentity.properties.principalId
     principalType: 'ServicePrincipal'
   }
 }
-
-// Storage Queue Data Contributor (required for Functions runtime triggers)
-var storageQueueDataContributorRole = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  '974c5e8b-45b9-4653-ba55-5f855dd0fb88'
-)
 
 resource storageQueueRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, managedIdentity.id, storageQueueDataContributorRole)
+  name: guid(storageAccount.id, managedIdentity.id, storageQueueRoleDefinitionId)
   scope: storageAccount
   properties: {
-    roleDefinitionId: storageQueueDataContributorRole
+    roleDefinitionId: storageQueueRoleDefinitionId
     principalId: managedIdentity.properties.principalId
     principalType: 'ServicePrincipal'
   }
 }
 
-// Storage Account Contributor (required for Functions internal operations)
-var storageAccountContributorRole = subscriptionResourceId(
-  'Microsoft.Authorization/roleDefinitions',
-  '17d1049b-9a84-46fb-8f53-869881c3d3ab'
-)
-
 resource storageAccountRoleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(storageAccount.id, managedIdentity.id, storageAccountContributorRole)
+  name: guid(storageAccount.id, managedIdentity.id, storageAccountRoleDefinitionId)
   scope: storageAccount
   properties: {
-    roleDefinitionId: storageAccountContributorRole
+    roleDefinitionId: storageAccountRoleDefinitionId
     principalId: managedIdentity.properties.principalId
     principalType: 'ServicePrincipal'
   }

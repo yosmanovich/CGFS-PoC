@@ -17,6 +17,39 @@ stages:
           deploymentOutputs: $(Pipeline.Workspace)/infrastructure/deployment.json
 
         steps:
+        - task: AzureCLI@2
+          displayName: Resolve custom role definitions
+          inputs:
+            azureSubscription: ${{ variables.azureServiceConnection }}
+            scriptType: pscore
+            scriptLocation: inlineScript
+            workingDirectory: $(Build.SourcesDirectory)
+            inlineScript: |
+              $ErrorActionPreference = 'Stop'
+              $roles = [ordered]@{
+                keyVaultRoleDefinitionId = $env:KEY_VAULT_ROLE_NAME
+                storageBlobRoleDefinitionId = $env:STORAGE_BLOB_ROLE_NAME
+                storageQueueRoleDefinitionId = $env:STORAGE_QUEUE_ROLE_NAME
+                storageAccountRoleDefinitionId = $env:STORAGE_ACCOUNT_ROLE_NAME
+              }
+              foreach ($role in $roles.GetEnumerator()) {
+                if ([string]::IsNullOrWhiteSpace($role.Value)) { throw "Custom role name for $($role.Key) is empty." }
+                $roleJson = az role definition list --name $role.Value --custom-role-only --output json
+                if ($LASTEXITCODE -ne 0) { throw "Failed to resolve custom role '$($role.Value)'." }
+                $definitions = @($roleJson -join [Environment]::NewLine | ConvertFrom-Json | ForEach-Object { $_ })
+                if ($definitions.Count -ne 1) { throw "Expected exactly one custom role named '$($role.Value)'; found $($definitions.Count)." }
+                $roleId = $definitions[0].id
+                if ($roleId -notmatch '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/roleDefinitions/[0-9a-fA-F-]{36}$') {
+                  throw "Custom role '$($role.Value)' did not return a valid role definition resource ID."
+                }
+                Write-Host "##vso[task.setvariable variable=$($role.Key)]$roleId"
+              }
+          env:
+            KEY_VAULT_ROLE_NAME: ${{ variables.keyVaultSecretsUserRoleName }}
+            STORAGE_BLOB_ROLE_NAME: ${{ variables.StorageBlobDataOwnerName }}
+            STORAGE_QUEUE_ROLE_NAME: ${{ variables.StorageQueueDataContributorName }}
+            STORAGE_ACCOUNT_ROLE_NAME: ${{ variables.StorageAccountContributorName }}
+
         - task: AzureResourceManagerTemplateDeployment@3
           displayName: Deploy infrastructure
           inputs:
@@ -35,6 +68,10 @@ stages:
               -environmentName "${{ variables.environmentName }}"
               -location "${{ variables.Location }}"
               -foundryProjectEndpoint "${{ variables.foundryProjectEndpoint }}"
+              -keyVaultRoleDefinitionId "$(keyVaultRoleDefinitionId)"
+              -storageBlobRoleDefinitionId "$(storageBlobRoleDefinitionId)"
+              -storageQueueRoleDefinitionId "$(storageQueueRoleDefinitionId)"
+              -storageAccountRoleDefinitionId "$(storageAccountRoleDefinitionId)"
           
         - task: AzureCLI@2
           displayName: Upload sample data

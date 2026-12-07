@@ -1,0 +1,25 @@
+{
+    "Actions":  [
+                    "Microsoft.Storage/storageAccounts/queueServices/queues/delete",
+                    "Microsoft.Storage/storageAccounts/queueServices/queues/read",
+                    "Microsoft.Storage/storageAccounts/queueServices/queues/write"
+                ],
+    "Name":  "az-dosdev-queueDataContributor",
+    "Description":  "Equivalent to Storage Queue Data Contributor",
+    "IsCustom":  true,
+    "NotDataActions":  [
+
+                       ],
+    "NotActions":  [
+
+                   ],
+    "DataActions":  [
+                        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/delete",
+                        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/read",
+                        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/write",
+                        "Microsoft.Storage/storageAccounts/queueServices/queues/messages/process/action"
+                    ],
+    "AssignableScopes":  [
+                             "/subscriptions/73933f96-0f76-431d-acf1-7b20a5ac2e09"
+                         ]
+}

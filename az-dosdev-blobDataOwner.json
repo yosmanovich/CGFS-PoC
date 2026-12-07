@@ -1,0 +1,21 @@
+{
+    "Actions":  [
+                    "Microsoft.Storage/storageAccounts/blobServices/containers/*",
+                    "Microsoft.Storage/storageAccounts/blobServices/generateUserDelegationKey/action"
+                ],
+    "Name":  "az-dosdev-blobDataOwner",
+    "Description":  "Equivalent to Storage Blob Data Owner",
+    "IsCustom":  true,
+    "NotDataActions":  [
+
+                       ],
+    "NotActions":  [
+
+                   ],
+    "DataActions":  [
+                        "Microsoft.Storage/storageAccounts/blobServices/containers/blobs/*"
+                    ],
+    "AssignableScopes":  [
+                             "/subscriptions/73933f96-0f76-431d-acf1-7b20a5ac2e09"
+                         ]
+}

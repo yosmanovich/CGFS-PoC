@@ -143,10 +143,31 @@ The pipeline uses `AzureResourceManagerTemplateDeployment@3` at resource-group
 scope with incremental deployment mode and deployment name `main`.
 The task's `location` input specifies the resource group location independently
 of the Bicep `location` override; both use the configured `Location` variable.
+Before deployment, the pipeline resolves these existing custom role names from
+the environment variable template to full role definition resource IDs:
+
+| Variable | Managed identity assignment scope |
+|---|---|
+| `keyVaultSecretsUserRoleName` | Key Vault |
+| `StorageBlobDataOwnerName` | Storage account (blob access) |
+| `StorageQueueDataContributorName` | Storage account (queue access) |
+| `StorageAccountContributorName` | Storage account (management access) |
+
+The service connection must be able to read those custom role definitions, and
+their assignable scopes must cover the deployed resources. Resolution fails for
+missing, ambiguous, or non-custom roles; there is no built-in-role fallback in
+this pipeline. The custom roles must provide the permissions required by the app;
+their names alone do not guarantee that. Switching from built-in to custom roles
+creates new role assignments; incremental deployment does not remove old grants.
+Review and remove superseded grants separately after verifying access.
+
 The task loads [`infra/main.bicep`](../infra/main.bicep) and
-[`infra/main.bicepparam`](../infra/main.bicepparam). Only `environmentName`,
-`location`, and `foundryProjectEndpoint` are overridden; agent, model, credential
+[`infra/main.bicepparam`](../infra/main.bicepparam). It overrides `environmentName`,
+`location`, `foundryProjectEndpoint`, and the four resolved role IDs; agent, model, credential
 mode, and Static Web App location use the Bicep parameter file or template defaults.
+Other callers of the Bicep template retain the existing built-in role defaults
+unless they explicitly supply the new role definition parameters. The separate
+Foundry grant remains **Cognitive Services User**.
 After deployment, two separate steps use the saved Bicep outputs:
 
 1. Create the `data-files` container if needed and upload `invoices.json` using

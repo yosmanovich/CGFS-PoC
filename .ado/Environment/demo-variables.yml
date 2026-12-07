@@ -16,3 +16,15 @@ variables:
 
   - name: foundryProjectEndpoint
     value: "https://wiyosmtestfoundry.services.ai.azure.com/api/projects/AI-Test-proj"
+
+  - name: keyVaultSecretsUserRoleName
+    value: "az-dosdev-kvSecretsUser"
+
+  - name: StorageBlobDataOwnerName
+    value: "az-dosdev-blobDataOwner"
+
+  - name: StorageQueueDataContributorName
+    value: "az-dosdev-queueDataContributor"
+
+  - name: StorageAccountContributorName
+    value: "az-dosdev-storageAccountContributor"
