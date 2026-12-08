@@ -5,12 +5,10 @@ on:
     branches: [main, develop]
     paths:
       - 'functions/data_tool_api/**'
-      - '.github/workflows/build-deploy-datatoolfunctionapp.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'functions/data_tool_api/**'
-      - '.github/workflows/build-deploy-datatoolfunctionapp.yml'
   workflow_dispatch:
     inputs:
       environmentName:

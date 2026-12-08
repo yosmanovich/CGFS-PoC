@@ -5,12 +5,10 @@ on:
     branches: [main, develop]
     paths:
       - 'functions/chat_api/**'
-      - '.github/workflows/build-deploy-chatfunctionapp.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'functions/chat_api/**'
-      - '.github/workflows/build-deploy-chatfunctionapp.yml'
   workflow_dispatch:
     inputs:
       environmentName:

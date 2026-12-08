@@ -5,12 +5,10 @@ on:
     branches: [main, develop]
     paths:
       - 'frontend/**'
-      - '.github/workflows/build-deploy-frontend.yml'
   pull_request:
     branches: [main, develop]
     paths:
       - 'frontend/**'
-      - '.github/workflows/build-deploy-frontend.yml'
   workflow_dispatch:
     inputs:
       environmentName:
