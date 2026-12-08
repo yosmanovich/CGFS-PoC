@@ -659,11 +659,43 @@ The Function App will pick up the new value within ~24 hours, or immediately on 
 
 ## Cleanup
 
-To remove all deployed resources:
+To delete a resource group and **permanently purge its Key Vaults**, use
+[`scripts/remove-environment.ps1`](../scripts/remove-environment.ps1).
+Preview the targets first:
 
 ```powershell
-az group delete --name "rg-ai-demo-$env" --yes --no-wait
+az account show --query "{Subscription:name,Id:id}" --output table
+.\scripts\remove-environment.ps1 -WhatIf
 ```
+
+Remove `-WhatIf` to proceed with an interactive confirmation. This deletes
+**everything in the specified resource group** and permanently destroys the
+vaults' recoverable secrets, keys, and certificates. A Foundry account in a
+different resource group is not deleted.
+
+The script uses the **current Azure CLI subscription** and reads
+`resourceGroupName` from [the environment configuration](../.ado/Environment/demo-variables.yml),
+relative to the script rather than the shell's working directory. Select the
+intended subscription with `az account set --subscription "<subscription-id>"`
+before running it. The resolved subscription and resource group are displayed.
+Use `-ConfigurationPath "<path>"` to select another configuration file. The
+resource group must be one literal `name: resourceGroupName` / `value:` entry
+(unquoted, single-quoted, or double-quoted); pipeline expressions and other YAML
+structures are rejected rather than evaluated for this destructive operation.
+
+The script inventories active and already soft-deleted vaults belonging to that
+exact resource group before deletion, waits for resource group deletion, and
+purges the matching vaults. It can be rerun after a partial failure even when the
+resource group no longer exists. It does not purge unrelated vaults or other
+resource types' soft-deleted data.
+
+Authenticate with `az login` first. The identity needs resource group deletion,
+Key Vault inventory (including subscription-level deleted-vault listing), and
+purge permissions. Purge protection cannot be bypassed: an active protected vault
+stops the script before deletion, and already deleted protected vaults cannot be
+purged before retention expires. Resource locks or authorization failures stop
+cleanup with an explicit error. No Azure operations are performed by `-WhatIf`
+other than read-only inventory calls.
 
 ---
 

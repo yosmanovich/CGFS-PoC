@@ -1,0 +1,45 @@
+trigger: none
+pr: none
+
+variables:
+- template: 'Environment/demo-variables.yml'
+
+pool:
+  vmImage: ubuntu-22.04
+
+stages:
+  - stage: Build
+    jobs:
+    
+  - task: AzureCLI@2
+    displayName: Deploy Frontend
+    inputs:
+      azureSubscription: ${{ variables.azureServiceConnection }}
+      scriptType: pscore
+      scriptLocation: inlineScript
+      workingDirectory: $(Build.SourcesDirectory)
+      inlineScript: |
+        $chatApiUrl = az deployment group show `
+        --resource-group ${{ variables.resourceGroupName }} `
+        --name main `
+        --query "properties.outputs.chatApiUrl.value" -o tsv
+    
+        cd frontend
+        $env:VITE_CHAT_API_URL = "$chatApiUrl/api/chat"
+        $env:VITE_CHAT_ATTACHMENTS_URL = "$chatApiUrl/api/chat/attachments"
+        npm ci
+        npm run build
+        cd ..
+        
+        $swaName = az deployment group show `
+          --resource-group ${{ variables.resourceGroupName }} `
+          --name main `
+          --query "properties.outputs.staticWebAppName.value" -o tsv
+        
+        $swaToken = az staticwebapp secrets list `
+          --name $swaName `
+          --query "properties.apiKey" -o tsv
+        
+        npx @azure/static-web-apps-cli deploy frontend/dist `
+          --deployment-token $swaToken `
+          --env production
