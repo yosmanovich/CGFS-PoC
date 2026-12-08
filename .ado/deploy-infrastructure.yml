@@ -12,7 +12,7 @@ variables:
 - template: 'Environment/${{ parameters.environmentName }}-variables.yml'
 
 pool:
-  name: ${{ variables.AgentPoolName }}
+  name: $(AgentPoolName)
 
 stages:
   - stage: Infrastructure
