@@ -3,6 +3,9 @@ variables:
   - name: AgentPoolName
     value: "GitHub-hosted Agents"
 
+  - name: AgentVmImage
+    value: "ubuntu-24.04-8-core"
+
   - name: azureServiceConnection
     value: "CGFS-DevOps-FBA-BP-SP1"
    

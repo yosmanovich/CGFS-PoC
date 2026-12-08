@@ -123,6 +123,15 @@ commands are needed when prerequisites are met.
 
 ### Standalone Data Tool Function deployment
 
+The standalone pipelines select their agent pool and image using `AgentPoolName`
+and `AgentVmImage` in the environment variable template. The configured
+`GitHub-hosted Agents` pool uses `ubuntu-24.04-8-core`, not `ubuntu-latest`.
+This pool is billed per minute with no free tier. See
+[GitHub-hosted agents](https://learn.microsoft.com/azure/devops/pipelines/agents/github-hosted)
+for supported labels and image rollout availability. For standard Microsoft-hosted
+Ubuntu agents instead, set the pool to `Azure Pipelines` and the image to
+`ubuntu-24.04`, subject to your organization's hosted parallel-job entitlement.
+
 The [Data Tool Function pipeline](../.ado/build-deploy-datatoolfunctionapp.yml)
 requires a successful infrastructure deployment named `main`. It selects Python
 3.11 and Node.js 22, installs Azure Functions Core Tools v4 (`func`) using npm,

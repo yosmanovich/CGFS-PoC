@@ -13,6 +13,7 @@ variables:
 
 pool:
   name: $(AgentPoolName)
+  vmImage: $(AgentVmImage)
 
 stages:
   - stage: Infrastructure
