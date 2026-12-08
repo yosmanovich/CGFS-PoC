@@ -22,18 +22,19 @@ pool:
 stages:
   - stage: Build
     jobs:
-    
-  - task: AzureCLI@2
-    displayName: Deploy Chat Function App
-    inputs:
-      azureSubscription: ${{ variables.azureServiceConnection }}
-      scriptType: pscore
-      scriptLocation: inlineScript
-      workingDirectory: $(Build.SourcesDirectory)/functions/chat_api
-      inlineScript: |
-        $chatAppName = az deployment group show `
-          --resource-group ${{ variables.resourceGroupName }} `
-          --name main `
-          --query "properties.outputs.chatFunctionAppName.value" -o tsv
+      - job: DeployChatFunctionApp
+        steps:
+          - task: AzureCLI@2
+            displayName: Deploy Chat Function App
+            inputs:
+              azureSubscription: ${{ variables.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: inlineScript
+              workingDirectory: $(Build.SourcesDirectory)/functions/chat_api
+              inlineScript: |
+                $chatAppName = az deployment group show `
+                  --resource-group ${{ variables.resourceGroupName }} `
+                  --name main `
+                  --query "properties.outputs.chatFunctionAppName.value" -o tsv
 
-        func azure functionapp publish $chatAppName --python
+                func azure functionapp publish $chatAppName --python

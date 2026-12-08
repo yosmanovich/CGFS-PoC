@@ -22,18 +22,19 @@ pool:
 stages:
   - stage: Build
     jobs:
-    
-  - task: AzureCLI@2
-    displayName: Deploy Data Tool Function App
-    inputs:
-      azureSubscription: ${{ variables.azureServiceConnection }}
-      scriptType: pscore
-      scriptLocation: inlineScript
-      workingDirectory: $(Build.SourcesDirectory)/functions/data_tool_api
-      inlineScript: |
-        $dataAppName = az deployment group show `
-          --resource-group ${{ variables.resourceGroupName }} `
-          --name main `
-          --query "properties.outputs.dataFunctionAppName.value" -o tsv
+      - job: DeployDataToolFunctionApp
+        steps:
+          - task: AzureCLI@2
+            displayName: Deploy Data Tool Function App
+            inputs:
+              azureSubscription: ${{ variables.azureServiceConnection }}
+              scriptType: pscore
+              scriptLocation: inlineScript
+              workingDirectory: $(Build.SourcesDirectory)/functions/data_tool_api
+              inlineScript: |
+                $dataAppName = az deployment group show `
+                  --resource-group ${{ variables.resourceGroupName }} `
+                  --name main `
+                  --query "properties.outputs.dataFunctionAppName.value" -o tsv
 
-        func azure functionapp publish $dataAppName --python
+                func azure functionapp publish $dataAppName --python
