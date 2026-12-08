@@ -10,3 +10,6 @@ env:
   STORAGE_QUEUE_ROLE_NAME: az-dosdev-queueDataContributor
   STORAGE_ACCOUNT_ROLE_NAME: az-dosdev-storageAccountContributor
   FOUNDRY_ROLE_NAME: Cognitive Services User
+  AZURE_SUBSCRIPTION_ID: 73933f96-0f76-431d-acf1-7b20a5ac2e09
+  AZURE_CLIENT_ID: 0161dfa0-f932-47d0-a7e0-28c00a0d6850
+  AZURE_TENANT_ID: cd2b6a4c-0616-4c4a-9170-2964969c804b

@@ -68,9 +68,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - uses: azure/login@v2
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: $env:AZURE_CLIENT_ID 
+          tenant-id: $env:AZURE_TENANT_ID
+          subscription-id: $env:AZURE_SUBSCRIPTION_ID
       - name: Build and deploy frontend
         shell: pwsh
         working-directory: frontend
