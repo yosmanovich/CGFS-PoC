@@ -1,7 +1,7 @@
 variables:
 
   - name: AgentPoolName
-    value: "Default"
+    value: "GitHub-hosted Agents"
 
   - name: azureServiceConnection
     value: "CGFS-DevOps-FBA-BP-SP1"
