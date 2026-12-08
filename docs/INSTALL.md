@@ -189,8 +189,9 @@ After deployment, two separate steps use the saved Bicep outputs:
    matches fail the step; cross-subscription Foundry accounts are not resolved.
    The grant uses the identity's object ID without requiring a Graph lookup.
 
-The pipeline does not apply the deployment script's post-deployment CORS
-configuration; complete that separately or through the full installer.
+Bicep configures both Function Apps' CORS allowed origins using the deployed
+Static Web App's actual HTTPS default hostname, matching `staticWebAppUrl`.
+No separate post-deployment CORS command is needed for that origin.
 A successful run publishes resource names, endpoints,
 and identity information as `deployment.json` in the `infrastructure` artifact.
 Before publishing, an Azure CLI step queries deployment `main` and writes the

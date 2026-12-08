@@ -342,7 +342,7 @@ resource dataFunctionApp 'Microsoft.Web/sites@2024-04-01' = {
       minTlsVersion: '1.2'
       cors: {
         allowedOrigins: [
-          'https://${staticWebAppName}.azurestaticapps.net'
+          'https://${staticWebApp.properties.defaultHostname}'
         ]
       }
     }
@@ -421,7 +421,7 @@ resource chatFunctionApp 'Microsoft.Web/sites@2024-04-01' = {
       minTlsVersion: '1.2'
       cors: {
         allowedOrigins: [
-          'https://${staticWebAppName}.azurestaticapps.net'
+          'https://${staticWebApp.properties.defaultHostname}'
         ]
       }
     }
