@@ -1,5 +1,17 @@
-trigger: none
-pr: none
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    exclude:
+      - /*.md
+    include:
+      - functions/data_tool_api
+pr:
+  branches:
+    include:      
+      - functions/data_tool_api
 
 variables:
 - template: 'Environment/demo-variables.yml'

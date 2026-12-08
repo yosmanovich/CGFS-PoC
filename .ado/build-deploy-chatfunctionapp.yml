@@ -1,5 +1,17 @@
-trigger: none
-pr: none
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    exclude:
+      - /*.md
+    include:
+      - functions/chat_api
+pr:
+  branches:
+    include:      
+      - functions/chat_api
 
 variables:
 - template: 'Environment/demo-variables.yml'
@@ -17,11 +29,11 @@ stages:
       azureSubscription: ${{ variables.azureServiceConnection }}
       scriptType: pscore
       scriptLocation: inlineScript
-      workingDirectory: $(Build.SourcesDirectory)/functions/data_tool_api
+      workingDirectory: $(Build.SourcesDirectory)/functions/chat_api
       inlineScript: |
-        $dataAppName = az deployment group show `
+        $chatAppName = az deployment group show `
           --resource-group ${{ variables.resourceGroupName }} `
           --name main `
-          --query "properties.outputs.dataFunctionAppName.value" -o tsv
+          --query "properties.outputs.chatFunctionAppName.value" -o tsv
 
-        func azure functionapp publish $dataAppName --python
+        func azure functionapp publish $chatAppName --python

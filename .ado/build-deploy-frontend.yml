@@ -1,5 +1,17 @@
-trigger: none
-pr: none
+trigger:
+  branches:
+    include:
+      - main
+      - develop
+  paths:
+    exclude:
+      - /*.md
+    include:
+      - frontend
+pr:
+  branches:
+    include:      
+      - frontend
 
 variables:
 - template: 'Environment/demo-variables.yml'
@@ -17,19 +29,17 @@ stages:
       azureSubscription: ${{ variables.azureServiceConnection }}
       scriptType: pscore
       scriptLocation: inlineScript
-      workingDirectory: $(Build.SourcesDirectory)
+      workingDirectory: $(Build.SourcesDirectory)/frontend
       inlineScript: |
         $chatApiUrl = az deployment group show `
         --resource-group ${{ variables.resourceGroupName }} `
         --name main `
         --query "properties.outputs.chatApiUrl.value" -o tsv
     
-        cd frontend
         $env:VITE_CHAT_API_URL = "$chatApiUrl/api/chat"
         $env:VITE_CHAT_ATTACHMENTS_URL = "$chatApiUrl/api/chat/attachments"
         npm ci
         npm run build
-        cd ..
         
         $swaName = az deployment group show `
           --resource-group ${{ variables.resourceGroupName }} `
@@ -40,6 +50,6 @@ stages:
           --name $swaName `
           --query "properties.apiKey" -o tsv
         
-        npx @azure/static-web-apps-cli deploy frontend/dist `
+        npx @azure/static-web-apps-cli deploy dist `
           --deployment-token $swaToken `
           --env production
