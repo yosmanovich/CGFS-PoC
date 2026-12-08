@@ -155,7 +155,7 @@ stages:
               if ($LASTEXITCODE -ne 0) { throw 'Failed to grant Foundry access.' }
 
         - task: AzureCLI@2
-          displayName: Export sanitized infrastructure deployment outputs
+          displayName: Export sanitized deployment outputs
           inputs:
             azureSubscription: ${{ variables.azureServiceConnection }}
             scriptType: pscore
