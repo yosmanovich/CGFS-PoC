@@ -80,7 +80,9 @@ GitHub PR filters target `main`/`develop` and the relevant component paths.
 
 No client secret, storage key, or Static Web App token is stored in GitHub
 configuration. Azure login uses OIDC; runtime storage keys and deployment tokens
-are masked and passed through process environment variables. Only deployment
+are masked; storage keys use process environment variables, while frontend
+deployment tokens use a step output in GitHub or a secret task variable in ADO.
+Only deployment
 jobs receive `id-token: write`.
 
 ### Running the GitHub workflows
@@ -197,8 +199,15 @@ anything until the customer queues a deployment run.
   so the production bundle contains the actual chat and attachment API URLs.
   The earlier Build-stage frontend output is validation-only, not the deployed
   environment-specific bundle. The existing SPA configuration is copied into
-  `dist`. Static Web Apps CLI 2.0.7 receives its token through a masked environment
-  variable, not a command-line argument or published artifact.
+  `dist`. The GitHub workflow uses `Azure/static-web-apps-deploy@v1`; the shared
+  ADO frontend job uses `AzureStaticWebApp@0`. Both upload the already-built
+  `dist` directory to production, skip application/API builds in the upload
+  client, and receive a runtime deployment token through a masked step output
+  or secret task variable, not a command-line argument or published artifact.
+  This avoids the SWA CLI's separate StaticSitesClient metadata/binary download,
+  which can fail before upload with "Could not load StaticSitesClient metadata
+  from remote." Linux agents need Docker and access to Microsoft Container
+  Registry (`mcr.microsoft.com`) for the official deployment client.
 - Runs bounded readiness/smoke checks for the website, known sample voucher from
   the uploaded blob (not a silent bundled-data fallback), a completed chat with a
   nonempty model response, conversation history, and a small Blob-backed attachment.

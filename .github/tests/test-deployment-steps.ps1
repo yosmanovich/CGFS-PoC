@@ -52,6 +52,26 @@ for call, filename in zip(applications["jobs"], ado_pipelines):
     standalone = yaml.safe_load((ado_root / filename).read_text())
     assert standalone["stages"][0]["jobs"] == [call], f"{filename}: chained and standalone jobs must use the same template and parameters"
 
+frontend = yaml.safe_load((workflow_root / "build-deploy-frontend.yml").read_text())["jobs"]["deploy"]["steps"]
+prepare_index = next(i for i, step in enumerate(frontend) if step.get("id") == "frontend")
+upload_index = next(i for i, step in enumerate(frontend) if step.get("uses") == "Azure/static-web-apps-deploy@v1")
+assert prepare_index < upload_index
+github_upload = frontend[upload_index]["with"]
+assert github_upload["azure_static_web_apps_api_token"] == "${{ steps.frontend.outputs.deployment-token }}"
+assert github_upload["action"] == "upload" and github_upload["app_location"] == "frontend/dist"
+assert github_upload["production_branch"] == "${{ github.ref_name }}"
+assert "continue-on-error" not in frontend[upload_index]
+ado_frontend = yaml.safe_load((ado_root / applications["jobs"][2]["template"]).read_text())["jobs"][0]["steps"]
+assert ado_frontend[-2]["task"] == "AzureCLI@2" and ado_frontend[-1]["task"] == "AzureStaticWebApp@0"
+ado_upload = ado_frontend[-1]["inputs"]
+assert ado_upload["azure_static_web_apps_api_token"] == "$(StaticWebAppsDeploymentToken)"
+assert ado_upload["cwd"] == "$(System.DefaultWorkingDirectory)/frontend" and ado_upload["app_location"] == "dist"
+assert ado_upload["production_branch"] == "$(Build.SourceBranchName)"
+assert "continueOnError" not in ado_frontend[-1]
+for upload in (github_upload, ado_upload):
+    assert upload["skip_app_build"] is True and upload["skip_api_build"] is True
+    assert upload["api_location"] == "" and upload["output_location"] == ""
+
 steps = []
 for path in sorted(workflow_root.glob("*.yml")):
     workflow = yaml.safe_load(path.read_text())
@@ -81,12 +101,13 @@ for call in applications["jobs"]:
         script = script.replace("${{ variables.resourceGroupName }}", "rg-test")
         assert not re.search(r"\$\{\{", script), "Unresolved ADO script parameters"
         steps.append({"name": "ADO: " + name, "script": script})
+assert not any("static-web-apps-cli" in step["script"] for step in steps), "Frontend publishing must not depend on the CLI metadata download"
 print(json.dumps(steps))
 '@ | & $PythonExecutable - (Join-Path $repoRoot '.github/workflows')
 if ($LASTEXITCODE -ne 0) { throw 'Workflow parsing failed; install the configuration action requirements first.' }
 $steps = ($workflowJson -join [Environment]::NewLine) | ConvertFrom-Json
 $calls = New-Object 'System.Collections.Generic.List[object]'
-$state = @{ mode = 'success'; token = '' }
+$state = @{ mode = 'success'; adoToken = '' }
 $expectedRoleId = '/subscriptions/test/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000001'
 $fixture = @{
     resourceGroupName = 'rg-test'
@@ -136,11 +157,6 @@ function npm {
     $global:LASTEXITCODE = 0
     if ($state.mode -eq 'build-failed' -and $args[0] -eq 'run') { $global:LASTEXITCODE = 1 }
 }
-function npx {
-    $calls.Add(@($args))
-    $state.token = $env:SWA_CLI_DEPLOYMENT_TOKEN
-    $global:LASTEXITCODE = 0
-}
 function func {
     $calls.Add(@($args))
     $global:LASTEXITCODE = 0
@@ -160,6 +176,7 @@ $environment = @{
     STORAGE_ACCOUNT_ROLE_NAME = 'custom-account'
     FOUNDRY_ROLE_NAME = 'Cognitive Services User'
     RUNNER_TEMP = $testRoot
+    GITHUB_OUTPUT = (Join-Path $testRoot 'github-output')
     AZURE_STORAGE_KEY = ''
     SWA_CLI_DEPLOYMENT_TOKEN = ''
 }
@@ -174,7 +191,13 @@ try {
     }
     foreach ($step in $steps) {
         $state.mode = 'success'
-        & ([scriptblock]::Create($step.script))
+        $messages = @(& ([scriptblock]::Create($step.script)) 6>&1)
+        foreach ($message in $messages) {
+            $prefix = '##vso[task.setvariable variable=StaticWebAppsDeploymentToken;issecret=true]'
+            if (([string]$message).StartsWith($prefix)) {
+                $state.adoToken = ([string]$message).Substring($prefix.Length)
+            }
+        }
     }
     $outputs = Get-Content -LiteralPath (Join-Path $testRoot 'infrastructure/deployment.json') -Raw | ConvertFrom-Json
     if ($outputs.chatApiUrl -ne $fixture.chatApiUrl -or $outputs.PSObject.Properties['unexpectedSecret']) {
@@ -182,7 +205,9 @@ try {
     }
     $grant = @($calls | Where-Object { ($_ -join ' ') -like 'role assignment create *' })[0]
     if ($grant[[array]::IndexOf($grant, '--role') + 1] -ne $expectedRoleId) { throw 'Foundry grant must pass the single role ID using --role.' }
-    if ($state.token -ne 'mock-swa-token' -or $env:SWA_CLI_DEPLOYMENT_TOKEN -or $env:AZURE_STORAGE_KEY) { throw 'Deployment credentials must be scoped to their commands.' }
+    $githubOutput = Get-Content -LiteralPath $env:GITHUB_OUTPUT
+    if ($githubOutput -ne 'deployment-token=mock-swa-token' -or $state.adoToken -ne 'mock-swa-token') { throw 'Deployment tokens must reach the GitHub action output and secret ADO variable.' }
+    if ($env:SWA_CLI_DEPLOYMENT_TOKEN -or $env:AZURE_STORAGE_KEY) { throw 'Deployment credentials must not leak into unrelated process environment variables.' }
     foreach ($call in $calls) {
         if ($call -contains 'mock-storage-key' -or $call -contains 'mock-swa-token') { throw 'Runtime credentials must not be passed as command arguments.' }
     }
@@ -192,12 +217,12 @@ try {
         @{ step = 'Upload sample data'; mode = 'upload-failed' },
         @{ step = 'Deploy Chat Function App'; mode = 'lookup-failed' },
         @{ step = 'Deploy Data Tool Function App'; mode = 'publish-failed' },
-        @{ step = 'Build and deploy frontend'; mode = 'build-failed' },
+        @{ step = 'Build frontend and prepare deployment'; mode = 'build-failed' },
         @{ step = 'Export sanitized deployment outputs'; mode = 'missing-output' },
         @{ step = 'ADO: Deploy Chat Function App'; mode = 'lookup-failed' },
         @{ step = 'ADO: Deploy Data Tool Function App'; mode = 'publish-failed' },
-        @{ step = 'ADO: Build and deploy frontend'; mode = 'build-failed' },
-        @{ step = 'ADO: Build and deploy frontend'; mode = 'lookup-failed' }
+        @{ step = 'ADO: Build frontend and prepare deployment'; mode = 'build-failed' },
+        @{ step = 'ADO: Build frontend and prepare deployment'; mode = 'lookup-failed' }
     )) {
         $state.mode = $case.mode
         $step = @($steps | Where-Object { $_.name -eq $case.step })[0]
