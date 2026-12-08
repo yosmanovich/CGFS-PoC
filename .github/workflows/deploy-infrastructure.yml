@@ -1,0 +1,130 @@
+name: Deploy infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environmentName:
+        description: Deployment environment
+        type: choice
+        options: [demo]
+        default: demo
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.environmentName || 'demo' }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ inputs.environmentName || 'demo' }}
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/load-environment
+        with:
+          environment-name: ${{ inputs.environmentName || 'demo' }}
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Resolve custom roles and deploy Bicep
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $roles = [ordered]@{
+            keyVaultRoleDefinitionId = $env:KEY_VAULT_ROLE_NAME
+            storageBlobRoleDefinitionId = $env:STORAGE_BLOB_ROLE_NAME
+            storageQueueRoleDefinitionId = $env:STORAGE_QUEUE_ROLE_NAME
+            storageAccountRoleDefinitionId = $env:STORAGE_ACCOUNT_ROLE_NAME
+          }
+          $parameters = @(
+            '--resource-group', $env:RESOURCE_GROUP,
+            '--template-file', 'infra/main.bicep',
+            '--parameters', 'infra/main.bicepparam',
+            '--parameters', "environmentName=$env:DEPLOY_ENVIRONMENT",
+            "location=$env:AZURE_LOCATION",
+            "foundryProjectEndpoint=$env:FOUNDRY_PROJECT_ENDPOINT"
+          )
+          foreach ($role in $roles.GetEnumerator()) {
+            $roleJson = az role definition list --name $role.Value --custom-role-only --output json
+            if ($LASTEXITCODE -ne 0) { throw "Failed to resolve custom role '$($role.Value)'." }
+            $definitions = @($roleJson -join [Environment]::NewLine | ConvertFrom-Json | ForEach-Object { $_ })
+            if ($definitions.Count -ne 1 -or $definitions[0].id -notmatch '^/subscriptions/[^/]+/providers/Microsoft\.Authorization/roleDefinitions/[0-9a-fA-F-]{36}$') {
+              throw "Expected one custom role definition ID for '$($role.Value)'."
+            }
+            $parameters += @('--parameters', "$($role.Key)=$($definitions[0].id)")
+          }
+          az bicep install --version v0.48.1
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to install Bicep.' }
+          az group create --name $env:RESOURCE_GROUP --location $env:AZURE_LOCATION --output none
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to create the resource group.' }
+          az deployment group validate @parameters --output none
+          if ($LASTEXITCODE -ne 0) { throw 'Bicep deployment validation failed.' }
+          az deployment group create @parameters --name main --mode Incremental --output none
+          if ($LASTEXITCODE -ne 0) { throw 'Bicep deployment failed.' }
+      - name: Upload sample data
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $storageAccount = az deployment group show --resource-group $env:RESOURCE_GROUP --name main --query 'properties.outputs.storageAccountName.value' --output tsv
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($storageAccount)) { throw 'Failed to retrieve the deployed storage account name.' }
+          $storageKey = az storage account keys list --resource-group $env:RESOURCE_GROUP --account-name $storageAccount --query '[0].value' --output tsv
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($storageKey)) { throw 'Failed to retrieve the storage account key.' }
+          Write-Host "::add-mask::$storageKey"
+          $env:AZURE_STORAGE_KEY = $storageKey
+          try {
+            az storage container create --account-name $storageAccount --name data-files --auth-mode key --output none
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to create the sample data container.' }
+            az storage blob upload --account-name $storageAccount --container-name data-files --name invoices.json --file functions/data_tool_api/sample_data/invoices.json --auth-mode key --overwrite --output none
+            if ($LASTEXITCODE -ne 0) { throw 'Failed to upload sample data.' }
+          } finally {
+            Remove-Item Env:\AZURE_STORAGE_KEY
+            $storageKey = $null
+          }
+      - name: Grant Foundry access
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $roleIds = @(az role definition list --name $env:FOUNDRY_ROLE_NAME --query '[].id' --output tsv)
+          if ($LASTEXITCODE -ne 0 -or $roleIds.Count -ne 1 -or [string]::IsNullOrWhiteSpace($roleIds[0])) { throw 'Expected one Foundry access role definition ID.' }
+          $principalId = az deployment group show --resource-group $env:RESOURCE_GROUP --name main --query 'properties.outputs.managedIdentityPrincipalId.value' --output tsv
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($principalId)) { throw 'Failed to retrieve the deployed managed identity.' }
+          $foundryIds = @(az resource list --name $env:FOUNDRY_ACCOUNT --resource-type Microsoft.CognitiveServices/accounts --query '[].id' --output tsv)
+          if ($LASTEXITCODE -ne 0 -or $foundryIds.Count -ne 1 -or [string]::IsNullOrWhiteSpace($foundryIds[0])) { throw 'Expected one Foundry account in the selected subscription.' }
+          az role assignment create --assignee-object-id $principalId --assignee-principal-type ServicePrincipal --role $roleIds[0] --scope $foundryIds[0] --output none
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to grant Foundry access.' }
+      - name: Export sanitized deployment outputs
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $outputJson = az deployment group show --resource-group $env:RESOURCE_GROUP --name main --query properties.outputs --output json
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve infrastructure outputs.' }
+          $rawOutputs = $outputJson -join [Environment]::NewLine | ConvertFrom-Json
+          if (-not $rawOutputs) { throw 'Deployment main did not return outputs.' }
+          $outputs = [ordered]@{}
+          foreach ($name in @(
+            'resourceGroupName', 'storageAccountName', 'chatFunctionAppName',
+            'dataFunctionAppName', 'chatApiUrl', 'dataApiUrl',
+            'staticWebAppName', 'staticWebAppUrl', 'managedIdentityPrincipalId'
+          )) {
+            $property = $rawOutputs.PSObject.Properties[$name]
+            if (-not $property -or [string]::IsNullOrWhiteSpace([string]$property.Value.value)) { throw "Required deployment output '$name' is missing." }
+            $outputs[$name] = [string]$property.Value.value
+          }
+          $directory = Join-Path $env:RUNNER_TEMP 'infrastructure'
+          New-Item -ItemType Directory -Path $directory -Force | Out-Null
+          $outputs | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $directory 'deployment.json') -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: infrastructure
+          path: ${{ runner.temp }}/infrastructure/deployment.json
+          if-no-files-found: error

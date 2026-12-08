@@ -25,6 +25,93 @@ This guide deploys the CGFS AI-Driven Reporting Platform into an Azure subscript
 
 ---
 
+## GitHub Actions
+
+The workflows in [`.github/workflows`](../.github/workflows) mirror the four
+standalone ADO pipelines without replacing or modifying them:
+
+| Workflow | Trigger | Behavior |
+|---|---|---|
+| [Deploy infrastructure](../.github/workflows/deploy-infrastructure.yml) | Manual | Resolve the four existing custom roles, validate/deploy Bicep as `main`, overwrite sample data, grant Foundry access, and upload the sanitized `infrastructure` artifact |
+| [Chat Function App](../.github/workflows/build-deploy-chatfunctionapp.yml) | Component changes on `main`/`develop`, PRs, or manual | Python 3.11 validation on PRs; Core Tools v4 publish on trusted pushes/manual runs |
+| [Data Tool Function App](../.github/workflows/build-deploy-datatoolfunctionapp.yml) | Component changes on `main`/`develop`, PRs, or manual | Python 3.11 validation on PRs; Core Tools v4 publish on trusted pushes/manual runs |
+| [Frontend](../.github/workflows/build-deploy-frontend.yml) | Component changes on `main`/`develop`, PRs, or manual | Node 22 production build on PRs; build with the deployed API URLs and publish to the existing Static Web App on trusted pushes/manual runs |
+
+Application workflows also trigger when their own workflow file changes.
+Unlike the ADO PR filters (which currently put folder names in the branch filter),
+GitHub PR filters target `main`/`develop` and the relevant component paths.
+**PRs never log in to Azure or deploy**, including same-repository PRs. No
+`pull_request_target` workflows are used.
+
+### GitHub one-time setup
+
+1. Enable GitHub Actions for the repository and create a GitHub **environment**
+   named `demo` under **Settings > Environments**. Restrict its deployment
+   branches to trusted branches (for example `main` and `develop`) and configure
+   required reviewers where appropriate. Anyone allowed to modify trusted
+   deployment workflow code can exercise the configured identity's permissions.
+2. In that environment's **Variables**, define:
+   - `AZURE_CLIENT_ID`: application/client ID of the deployment service principal.
+   - `AZURE_TENANT_ID`: Microsoft Entra tenant ID.
+   - `AZURE_SUBSCRIPTION_ID`: target Azure subscription ID.
+3. Add a **separate GitHub federated credential** to that Entra application.
+   An existing ADO service connection's federated credential does not authorize
+   GitHub. For the standard GitHub OIDC subject format, configure:
+   - Issuer: `https://token.actions.githubusercontent.com`
+   - Subject: `repo:<owner>/<repository>:environment:demo`
+   - Audience: `api://AzureADTokenExchange`
+   Use the repository's actual GitHub owner/name, not its Azure Repos URL.
+4. Grant the principal the same Azure permissions as the ADO deployment identity:
+   resource deployment and storage `listKeys` access, permission to read and
+   assign the configured custom roles on the deployment resources, and
+   role-assignment permission on the existing Foundry account. The application
+   workflows additionally need Function publishing and Static Web App token
+   retrieval permissions. Permissions are not bootstrapped by these workflows.
+5. Review [the GitHub environment YAML](../.github/Environments/demo-variables.yml).
+   The [Chat Function workflow](../.github/workflows/build-deploy-chatfunctionapp.yml)
+   loads the uppercase keys in its `env:` mapping inline using PyYAML and writes
+   them to `GITHUB_ENV` for subsequent steps. Values must be single-line strings.
+   The other workflows still reference the removed configuration action and must
+   be migrated before running them. Settings include resource group, Azure location,
+   Foundry settings, and custom role names. This is separate from the ADO
+   `variables:` configuration; no ADO service connection or agent-pool setting is
+   used. GitHub jobs select `ubuntu-24.04` in each workflow's `runs-on` setting.
+   Credentials must not be added to this file.
+
+No client secret, storage key, or Static Web App token is stored in GitHub
+configuration. Azure login uses OIDC; runtime storage keys and deployment tokens
+are masked and passed through process environment variables. Only deployment
+jobs receive `id-token: write`.
+
+### Running the GitHub workflows
+
+Commit/push these files, then use **Actions > Deploy infrastructure > Run
+workflow** with `environmentName: demo`. Run the two Function workflows and the
+frontend workflow after infrastructure succeeds. Pushes to `main` or `develop`
+deploy changed application components to `demo`; manual runs also default to
+`demo`. A successful infrastructure deployment named `main` is required for all
+three application workflows.
+
+Keep GitHub and ADO deployments mutually exclusive for the same environment.
+Concurrency settings prevent overlap within a workflow/ref, not between
+different workflows or CI systems. The workflows deliberately execute working
+Azure CLI commands rather than reproducing ADO task-schema or script errors.
+Infrastructure remains manual and is never deployed by a PR.
+
+To add another environment, add `.github/Environments/<environment>-variables.yml`, add
+the choice to each workflow's manual input, and create the matching protected
+GitHub environment, variables, and federated credential.
+
+Deployment-step tests require Python with PyYAML:
+
+```powershell
+python -m pip install PyYAML==6.0.2
+pwsh -File .github\tests\test-deployment-steps.ps1
+```
+
+The PowerShell test executes the workflow deployment scripts with Azure CLI,
+Core Tools, npm, and SWA deployment mocked; it never deploys to Azure.
+
 ## Azure DevOps pipeline installation
 
 For delivery tradeoffs, residual risks, and acceptance gates, see the

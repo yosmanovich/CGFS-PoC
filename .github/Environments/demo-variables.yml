@@ -1,0 +1,12 @@
+# Non-secret settings loaded by GitHub Actions workflows.
+# Configure Azure OIDC identity IDs in GitHub environment Variables, not here.
+env:
+  RESOURCE_GROUP: rg-cgfs-demo
+  AZURE_LOCATION: 'West US 2'
+  FOUNDRY_ACCOUNT: wiyosmtestfoundry
+  FOUNDRY_PROJECT_ENDPOINT: "https://wiyosmtestfoundry.services.ai.azure.com/api/projects/AI-Test-proj"
+  KEY_VAULT_ROLE_NAME: az-dosdev-kvSecretsUser
+  STORAGE_BLOB_ROLE_NAME: az-dosdev-blobDataOwner
+  STORAGE_QUEUE_ROLE_NAME: az-dosdev-queueDataContributor
+  STORAGE_ACCOUNT_ROLE_NAME: az-dosdev-storageAccountContributor
+  FOUNDRY_ROLE_NAME: Cognitive Services User

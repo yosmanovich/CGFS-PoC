@@ -1,0 +1,113 @@
+name: Build and deploy Chat Function App
+
+on:
+  push:
+    branches: [main, develop]
+    paths:
+      - 'functions/chat_api/**'
+      - '.github/workflows/build-deploy-chatfunctionapp.yml'
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - 'functions/chat_api/**'
+      - '.github/workflows/build-deploy-chatfunctionapp.yml'
+  workflow_dispatch:
+    inputs:
+      environmentName:
+        description: Deployment environment
+        type: choice
+        options: [demo]
+        default: demo
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.environmentName || 'demo' }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Validate Python application and dependencies
+        working-directory: functions/chat_api
+        run: |
+          python -m pip install -r requirements.txt
+          python -m pip check
+          python -m compileall -q function_app.py
+  deploy:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    environment: ${{ inputs.environmentName || 'demo' }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install YAML parser
+        run: python -m pip install PyYAML==6.0.2
+      - name: Load environment settings
+        shell: python
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environmentName || 'demo' }}
+        run: |
+          import os
+          import pathlib
+          import re
+          import yaml
+
+          environment = os.environ["DEPLOY_ENVIRONMENT"]
+          if not re.fullmatch(r"[a-zA-Z0-9_-]+", environment):
+              raise ValueError("Invalid deployment environment name")
+          path = pathlib.Path(".github") / "Environments" / f"{environment}-variables.yml"
+          settings = yaml.safe_load(path.read_text(encoding="utf-8"))["env"]
+          if not isinstance(settings, dict) or not settings:
+              raise ValueError("Environment settings must be a non-empty mapping")
+          lines = [f"DEPLOY_ENVIRONMENT={environment}\n"]
+          for name, value in settings.items():
+              if not isinstance(name, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name):
+                  raise ValueError(f"Invalid environment variable name: {name!r}")
+              if name.startswith(("GITHUB_", "RUNNER_")) or name in ("NODE_OPTIONS", "DEPLOY_ENVIRONMENT"):
+                  raise ValueError(f"Reserved environment variable name: {name}")
+              if not isinstance(value, str) or any(c in value for c in "\r\n\0"):
+                  raise ValueError(f"Environment variable {name} must be a single-line string")
+              lines.append(f"{name}={value}\n")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+              output.writelines(lines)
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Azure Functions Core Tools v4
+        run: |
+          npm install --global azure-functions-core-tools@4
+          func --version
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Deploy Chat Function App
+        shell: pwsh
+        working-directory: functions/chat_api
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $appName = az deployment group show --resource-group $env:RESOURCE_GROUP --name main --query 'properties.outputs.chatFunctionAppName.value' --output tsv
+          if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($appName)) { throw 'Failed to retrieve the deployed Chat Function App name.' }
+          func azure functionapp publish $appName --python
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the Chat Function App.' }

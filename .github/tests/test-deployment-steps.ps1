@@ -1,0 +1,147 @@
+param([string]$PythonExecutable = 'python')
+
+$ErrorActionPreference = 'Stop'
+$repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
+$workflowJson = @'
+import json
+import pathlib
+import sys
+import yaml
+
+steps = []
+for path in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
+    workflow = yaml.safe_load(path.read_text())
+    job = workflow["jobs"]["deploy"]
+    default_shell = job.get("defaults", {}).get("run", {}).get("shell")
+    for step in job["steps"]:
+        if "run" in step and step.get("shell", default_shell) == "pwsh":
+            steps.append({"name": step["name"], "script": step["run"]})
+print(json.dumps(steps))
+'@ | & $PythonExecutable - (Join-Path $repoRoot '.github/workflows')
+if ($LASTEXITCODE -ne 0) { throw 'Workflow parsing failed; install the configuration action requirements first.' }
+$steps = ($workflowJson -join [Environment]::NewLine) | ConvertFrom-Json
+$calls = New-Object 'System.Collections.Generic.List[object]'
+$state = @{ mode = 'success'; token = '' }
+$expectedRoleId = '/subscriptions/test/providers/Microsoft.Authorization/roleDefinitions/00000000-0000-0000-0000-000000000001'
+$fixture = @{
+    resourceGroupName = 'rg-test'
+    storageAccountName = 'teststorage'
+    chatFunctionAppName = 'test-chat'
+    dataFunctionAppName = 'test-data'
+    chatApiUrl = 'https://test-chat.azurewebsites.net'
+    dataApiUrl = 'https://test-data.azurewebsites.net'
+    staticWebAppName = 'test-web'
+    staticWebAppUrl = 'https://generated-host.azurestaticapps.net'
+    managedIdentityPrincipalId = 'test-identity'
+}
+
+function az {
+    $arguments = @($args)
+    $calls.Add($arguments)
+    $global:LASTEXITCODE = 0
+    $command = $arguments -join ' '
+    if ($command -like 'role definition list *') {
+        if ($arguments -contains '--custom-role-only') {
+            if ($state.mode -eq 'missing-custom-role') { return '[]' }
+            return @{ id = $expectedRoleId } | ConvertTo-Json
+        }
+        return $expectedRoleId
+    }
+    if ($command -like 'deployment group show *') {
+        if ($state.mode -eq 'lookup-failed') { $global:LASTEXITCODE = 1; return }
+        $query = $arguments[[array]::IndexOf($arguments, '--query') + 1]
+        if ($query -eq 'properties.outputs') {
+            $outputs = @{}
+            foreach ($name in $fixture.Keys) { $outputs[$name] = @{ value = $fixture[$name] } }
+            $outputs['unexpectedSecret'] = @{ value = 'must-not-be-exported' }
+            if ($state.mode -eq 'missing-output') { $outputs.Remove('chatApiUrl') }
+            return $outputs | ConvertTo-Json -Depth 3
+        }
+        return $fixture[($query -split '\.')[2]]
+    }
+    if ($command -like 'resource list *') { return '/subscriptions/test/resourceGroups/foundry/providers/Microsoft.CognitiveServices/accounts/test' }
+    if ($command -like 'storage account keys list *') { return 'mock-storage-key' }
+    if ($command -like 'staticwebapp secrets list *') { return 'mock-swa-token' }
+    if (($command -like 'group create *' -and $state.mode -eq 'group-failed') -or
+        ($command -like 'storage blob upload *' -and $state.mode -eq 'upload-failed')) {
+        $global:LASTEXITCODE = 1
+    }
+}
+function npm {
+    $global:LASTEXITCODE = 0
+    if ($state.mode -eq 'build-failed' -and $args[0] -eq 'run') { $global:LASTEXITCODE = 1 }
+}
+function npx {
+    $calls.Add(@($args))
+    $state.token = $env:SWA_CLI_DEPLOYMENT_TOKEN
+    $global:LASTEXITCODE = 0
+}
+function func {
+    $calls.Add(@($args))
+    $global:LASTEXITCODE = 0
+    if ($state.mode -eq 'publish-failed') { $global:LASTEXITCODE = 1 }
+}
+
+$testRoot = Join-Path ([IO.Path]::GetTempPath()) "cgfs-actions-tests-$([guid]::NewGuid().ToString())"
+$environment = @{
+    RESOURCE_GROUP = 'rg-test'
+    DEPLOY_ENVIRONMENT = 'demo'
+    AZURE_LOCATION = 'eastus'
+    FOUNDRY_PROJECT_ENDPOINT = 'https://test.services.ai.azure.com/api/projects/test'
+    FOUNDRY_ACCOUNT = 'test'
+    KEY_VAULT_ROLE_NAME = 'custom-kv'
+    STORAGE_BLOB_ROLE_NAME = 'custom-blob'
+    STORAGE_QUEUE_ROLE_NAME = 'custom-queue'
+    STORAGE_ACCOUNT_ROLE_NAME = 'custom-account'
+    FOUNDRY_ROLE_NAME = 'Cognitive Services User'
+    RUNNER_TEMP = $testRoot
+    AZURE_STORAGE_KEY = ''
+    SWA_CLI_DEPLOYMENT_TOKEN = ''
+}
+$previousEnvironment = @{}
+New-Item -ItemType Directory -Path (Join-Path $testRoot 'dist') -Force | Out-Null
+Set-Content -LiteralPath (Join-Path $testRoot 'staticwebapp.config.json') -Value '{}'
+Push-Location $testRoot
+try {
+    foreach ($entry in $environment.GetEnumerator()) {
+        $previousEnvironment[$entry.Key] = [Environment]::GetEnvironmentVariable($entry.Key, 'Process')
+        [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')
+    }
+    foreach ($step in $steps) {
+        $state.mode = 'success'
+        & ([scriptblock]::Create($step.script))
+    }
+    $outputs = Get-Content -LiteralPath (Join-Path $testRoot 'infrastructure/deployment.json') -Raw | ConvertFrom-Json
+    if ($outputs.chatApiUrl -ne $fixture.chatApiUrl -or $outputs.PSObject.Properties['unexpectedSecret']) {
+        throw 'Artifact must contain flat allowlisted outputs only.'
+    }
+    $grant = @($calls | Where-Object { ($_ -join ' ') -like 'role assignment create *' })[0]
+    if ($grant[[array]::IndexOf($grant, '--role') + 1] -ne $expectedRoleId) { throw 'Foundry grant must pass the single role ID using --role.' }
+    if ($state.token -ne 'mock-swa-token' -or $env:SWA_CLI_DEPLOYMENT_TOKEN -or $env:AZURE_STORAGE_KEY) { throw 'Deployment credentials must be scoped to their commands.' }
+    foreach ($call in $calls) {
+        if ($call -contains 'mock-storage-key' -or $call -contains 'mock-swa-token') { throw 'Runtime credentials must not be passed as command arguments.' }
+    }
+    foreach ($case in @(
+        @{ step = 'Resolve custom roles and deploy Bicep'; mode = 'missing-custom-role' },
+        @{ step = 'Resolve custom roles and deploy Bicep'; mode = 'group-failed' },
+        @{ step = 'Upload sample data'; mode = 'upload-failed' },
+        @{ step = 'Deploy Chat Function App'; mode = 'lookup-failed' },
+        @{ step = 'Deploy Data Tool Function App'; mode = 'publish-failed' },
+        @{ step = 'Build and deploy frontend'; mode = 'build-failed' },
+        @{ step = 'Export sanitized deployment outputs'; mode = 'missing-output' }
+    )) {
+        $state.mode = $case.mode
+        $step = @($steps | Where-Object { $_.name -eq $case.step })[0]
+        $failure = $null
+        try { & ([scriptblock]::Create($step.script)) } catch { $failure = $_ }
+        if (-not $failure) { throw "Expected explicit failure for '$($case.mode)'." }
+    }
+    Write-Host "PASS: $($steps.Count) GitHub deployment scripts, sanitized artifact, runtime credentials, and seven failure cases (all deployment commands mocked)."
+    $global:LASTEXITCODE = 0
+} finally {
+    foreach ($entry in $previousEnvironment.GetEnumerator()) {
+        [Environment]::SetEnvironmentVariable($entry.Key, $entry.Value, 'Process')
+    }
+    Pop-Location
+    Remove-Item -LiteralPath $testRoot -Recurse -Force
+}
