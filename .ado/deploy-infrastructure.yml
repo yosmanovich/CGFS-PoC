@@ -1,11 +1,18 @@
 trigger: none
 pr: none
 
+parameters:
+  - name: environmentName
+    type: string
+    default: demo
+    values:
+      - demo
+
 variables:
-- template: 'Environment/demo-variables.yml'
+- template: 'Environment/${{ parameters.environmentName }}-variables.yml'
 
 pool:
-  vmImage: ubuntu-22.04
+  name: ${{ variables.AgentPoolName }}
 
 stages:
   - stage: Infrastructure
@@ -27,10 +34,10 @@ stages:
             inlineScript: |
               $ErrorActionPreference = 'Stop'
               $roles = [ordered]@{
-                keyVaultRoleDefinitionId = $env:KEY_VAULT_ROLE_NAME
-                storageBlobRoleDefinitionId = $env:STORAGE_BLOB_ROLE_NAME
-                storageQueueRoleDefinitionId = $env:STORAGE_QUEUE_ROLE_NAME
-                storageAccountRoleDefinitionId = $env:STORAGE_ACCOUNT_ROLE_NAME
+                keyVaultRoleDefinitionId = ${{ variables.keyVaultSecretsUserRoleName }}
+                storageBlobRoleDefinitionId = ${{ variables.StorageBlobDataOwnerName }}
+                storageQueueRoleDefinitionId = ${{ variables.StorageQueueDataContributorName }}
+                storageAccountRoleDefinitionId = ${{ variables.StorageAccountContributorName }}
               }
               foreach ($role in $roles.GetEnumerator()) {
                 if ([string]::IsNullOrWhiteSpace($role.Value)) { throw "Custom role name for $($role.Key) is empty." }
@@ -44,11 +51,6 @@ stages:
                 }
                 Write-Host "##vso[task.setvariable variable=$($role.Key)]$roleId"
               }
-          env:
-            KEY_VAULT_ROLE_NAME: ${{ variables.keyVaultSecretsUserRoleName }}
-            STORAGE_BLOB_ROLE_NAME: ${{ variables.StorageBlobDataOwnerName }}
-            STORAGE_QUEUE_ROLE_NAME: ${{ variables.StorageQueueDataContributorName }}
-            STORAGE_ACCOUNT_ROLE_NAME: ${{ variables.StorageAccountContributorName }}
 
         - task: AzureResourceManagerTemplateDeployment@3
           displayName: Deploy infrastructure
@@ -65,7 +67,7 @@ stages:
             csmParametersFile: 'infra/main.bicepparam'
             deploymentMode: Incremental
             overrideParameters: >-
-              -environmentName "${{ variables.environmentName }}"
+              -environmentName "${{ parameters.environmentName }}"
               -location "${{ variables.Location }}"
               -foundryProjectEndpoint "${{ variables.foundryProjectEndpoint }}"
               -keyVaultRoleDefinitionId "$(keyVaultRoleDefinitionId)"
@@ -110,7 +112,6 @@ stages:
                 --account-key $storageKey `
                 --overwrite
               if ($LASTEXITCODE -ne 0) { throw 'Failed to upload sample data.' }
-
               
         - task: AzureCLI@2
           displayName: Grant Foundry access
@@ -164,7 +165,7 @@ stages:
             inlineScript: |
               $ErrorActionPreference = 'Stop'
               $outputJson = az deployment group show `
-                --resource-group "$env:INSTALL_RESOURCE_GROUP" `
+                --resource-group "${{ variables.resourceGroupName }}" `
                 --name main `
                 --query "properties.outputs" -o json
               if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve infrastructure deployment outputs.' }
@@ -182,11 +183,8 @@ stages:
                 }
                 $outputs[$name] = [string]$property.Value.value
               }
-              New-Item -ItemType Directory -Path (Split-Path -Parent $env:INSTALL_OUTPUTS) -Force | Out-Null
-              $outputs | ConvertTo-Json | Set-Content -LiteralPath $env:INSTALL_OUTPUTS -Encoding utf8
-          env:
-            INSTALL_RESOURCE_GROUP: ${{ variables.resourceGroupName }}
-            INSTALL_OUTPUTS: $(deploymentOutputs)
+              New-Item -ItemType Directory -Path (Split-Path -Parent $(deploymentOutputs) -Force | Out-Null
+              $outputs | ConvertTo-Json | Set-Content -LiteralPath $(deploymentOutputs) -Encoding utf8
 
         - publish: $(deploymentOutputs)
           artifact: infrastructure

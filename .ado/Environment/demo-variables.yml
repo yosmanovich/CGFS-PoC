@@ -1,10 +1,11 @@
 variables:
+
+  - name: AgentPoolName
+    value: "Default"
+
   - name: azureServiceConnection
     value: "CGFS-DevOps-FBA-BP-SP1"
-  
-  - name: environmentName
-    value: demo
-  
+   
   - name: Location
     value: 'West US 2'
   

@@ -13,11 +13,18 @@ pr:
     include:      
       - functions/data_tool_api
 
+parameters:
+  - name: environmentName
+    type: string
+    default: demo
+    values:
+      - demo
+
 variables:
-- template: 'Environment/demo-variables.yml'
+- template: 'Environment/${{ parameters.environmentName }}-variables.yml'
 
 pool:
-  vmImage: ubuntu-22.04
+  name: ${{ variables.AgentPoolName }}
 
 stages:
   - stage: Build
