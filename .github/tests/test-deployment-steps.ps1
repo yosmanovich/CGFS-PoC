@@ -5,11 +5,55 @@ $repoRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $workflowJson = @'
 import json
 import pathlib
+import re
 import sys
 import yaml
 
+workflow_root = pathlib.Path(sys.argv[1])
+repo_root = workflow_root.parent.parent
+infrastructure = yaml.safe_load((workflow_root / "deploy-infrastructure.yml").read_text())
+events = infrastructure.get("on", infrastructure.get(True))
+option = events["workflow_dispatch"]["inputs"]["deployApplications"]
+assert option["type"] == "boolean" and option["default"] is False
+application_workflows = {
+    "deploy-chat": "build-deploy-chatfunctionapp.yml",
+    "deploy-data-tool": "build-deploy-datatoolfunctionapp.yml",
+    "deploy-frontend": "build-deploy-frontend.yml",
+}
+groups = {infrastructure["concurrency"]["group"]}
+for name, filename in application_workflows.items():
+    caller = infrastructure["jobs"][name]
+    assert caller["needs"] == "deploy" and caller["if"] == "inputs.deployApplications"
+    assert caller["uses"] == f"./.github/workflows/{filename}"
+    assert caller["with"]["environmentName"] == "${{ inputs.environmentName }}"
+    assert caller["permissions"]["id-token"] == "write"
+    called = yaml.safe_load((workflow_root / filename).read_text())
+    called_events = called.get("on", called.get(True))
+    assert called_events["workflow_call"]["inputs"]["environmentName"]["type"] == "string"
+    assert "workflow_dispatch" in called_events and "push" in called_events and "pull_request" in called_events
+    assert called["jobs"]["deploy"]["if"] == "github.event_name != 'pull_request'"
+    group = called["concurrency"]["group"]
+    assert group not in groups and "${{ github.workflow }}" not in group, "Reusable workflows must have distinct concurrency groups"
+    groups.add(group)
+
+ado_root = repo_root / ".ado"
+ado = yaml.safe_load((ado_root / "deploy-infrastructure.yml").read_text())
+option = next(p for p in ado["parameters"] if p["name"] == "deployApplications")
+assert option["type"] == "boolean" and option["default"] is False
+applications = ado["stages"][1]["${{ if eq(parameters.deployApplications, true) }}"][0]
+assert applications["dependsOn"] == "Infrastructure" and applications["condition"] == "succeeded()"
+ado_pipelines = (
+    "build-deploy-chatfunctionapp.yml",
+    "build-deploy-datatoolfunctionapp.yml",
+    "build-deploy-frontend.yml",
+)
+assert len(applications["jobs"]) == len(ado_pipelines)
+for call, filename in zip(applications["jobs"], ado_pipelines):
+    standalone = yaml.safe_load((ado_root / filename).read_text())
+    assert standalone["stages"][0]["jobs"] == [call], f"{filename}: chained and standalone jobs must use the same template and parameters"
+
 steps = []
-for path in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
+for path in sorted(workflow_root.glob("*.yml")):
     workflow = yaml.safe_load(path.read_text())
     job = workflow["jobs"]["deploy"]
     assert not any(step.get("uses") == "./.github/actions/load-environment" for step in job["steps"]), f"{path}: removed action is still referenced"
@@ -22,6 +66,21 @@ for path in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
     for step in job["steps"]:
         if "run" in step and step.get("shell", default_shell) == "pwsh":
             steps.append({"name": step["name"], "script": step["run"]})
+for call in applications["jobs"]:
+    template = yaml.safe_load((ado_root / call["template"]).read_text())
+    parameters = call.get("parameters", {})
+    job = template["jobs"][0]
+    for step in job["steps"]:
+        if step.get("task") != "AzureCLI@2":
+            continue
+        script = step["inputs"]["inlineScript"]
+        name = step["displayName"]
+        for key, value in parameters.items():
+            script = script.replace("${{ parameters." + key + " }}", value)
+            name = name.replace("${{ parameters." + key + " }}", value)
+        script = script.replace("${{ variables.resourceGroupName }}", "rg-test")
+        assert not re.search(r"\$\{\{", script), "Unresolved ADO script parameters"
+        steps.append({"name": "ADO: " + name, "script": script})
 print(json.dumps(steps))
 '@ | & $PythonExecutable - (Join-Path $repoRoot '.github/workflows')
 if ($LASTEXITCODE -ne 0) { throw 'Workflow parsing failed; install the configuration action requirements first.' }
@@ -134,7 +193,11 @@ try {
         @{ step = 'Deploy Chat Function App'; mode = 'lookup-failed' },
         @{ step = 'Deploy Data Tool Function App'; mode = 'publish-failed' },
         @{ step = 'Build and deploy frontend'; mode = 'build-failed' },
-        @{ step = 'Export sanitized deployment outputs'; mode = 'missing-output' }
+        @{ step = 'Export sanitized deployment outputs'; mode = 'missing-output' },
+        @{ step = 'ADO: Deploy Chat Function App'; mode = 'lookup-failed' },
+        @{ step = 'ADO: Deploy Data Tool Function App'; mode = 'publish-failed' },
+        @{ step = 'ADO: Build and deploy frontend'; mode = 'build-failed' },
+        @{ step = 'ADO: Build and deploy frontend'; mode = 'lookup-failed' }
     )) {
         $state.mode = $case.mode
         $step = @($steps | Where-Object { $_.name -eq $case.step })[0]
@@ -142,7 +205,7 @@ try {
         try { & ([scriptblock]::Create($step.script)) } catch { $failure = $_ }
         if (-not $failure) { throw "Expected explicit failure for '$($case.mode)'." }
     }
-    Write-Host "PASS: $($steps.Count) GitHub deployment scripts, sanitized artifact, runtime credentials, and seven failure cases (all deployment commands mocked)."
+    Write-Host "PASS: opt-in orchestration on both platforms, $($steps.Count) deployment scripts, sanitized artifact, runtime credentials, and eleven failure cases (all deployment commands mocked)."
     $global:LASTEXITCODE = 0
 } finally {
     foreach ($entry in $previousEnvironment.GetEnumerator()) {

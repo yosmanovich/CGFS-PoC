@@ -28,11 +28,11 @@ This guide deploys the CGFS AI-Driven Reporting Platform into an Azure subscript
 ## GitHub Actions
 
 The workflows in [`.github/workflows`](../.github/workflows) mirror the four
-standalone ADO pipelines without replacing or modifying them:
+standalone ADO pipelines:
 
 | Workflow | Trigger | Behavior |
 |---|---|---|
-| [Deploy infrastructure](../.github/workflows/deploy-infrastructure.yml) | Manual | Resolve the four existing custom roles, validate/deploy Bicep as `main`, overwrite sample data, grant Foundry access, and upload the sanitized `infrastructure` artifact |
+| [Deploy infrastructure](../.github/workflows/deploy-infrastructure.yml) | Manual | Resolve custom roles, validate/deploy Bicep as `main`, upload sample data, grant Foundry access, and save outputs; optionally build and deploy all three applications afterward |
 | [Chat Function App](../.github/workflows/build-deploy-chatfunctionapp.yml) | Component changes on `main`/`develop`, PRs, or manual | Python 3.11 validation on PRs; Core Tools v4 publish on trusted pushes/manual runs |
 | [Data Tool Function App](../.github/workflows/build-deploy-datatoolfunctionapp.yml) | Component changes on `main`/`develop`, PRs, or manual | Python 3.11 validation on PRs; Core Tools v4 publish on trusted pushes/manual runs |
 | [Frontend](../.github/workflows/build-deploy-frontend.yml) | Component changes on `main`/`develop`, PRs, or manual | Node 22 production build on PRs; build with the deployed API URLs and publish to the existing Static Web App on trusted pushes/manual runs |
@@ -86,8 +86,13 @@ jobs receive `id-token: write`.
 ### Running the GitHub workflows
 
 Commit/push these files, then use **Actions > Deploy infrastructure > Run
-workflow** with `environmentName: demo`. Run the two Function workflows and the
-frontend workflow after infrastructure succeeds. Pushes to `main` or `develop`
+workflow** with `environmentName: demo`. Enable `deployApplications` to call all
+three application workflows in parallel after infrastructure succeeds. It
+defaults to `false`; when disabled, run the two Function workflows and the
+frontend workflow separately after infrastructure succeeds. The called workflows
+use the same source revision and selected environment, preserve environment
+approvals, and report failures in the infrastructure workflow run. They are
+skipped if infrastructure fails or is cancelled. Pushes to `main` or `develop`
 deploy changed application components to `demo`; manual runs also default to
 `demo`. A successful infrastructure deployment named `main` is required for all
 three application workflows.
@@ -109,8 +114,9 @@ python -m pip install PyYAML==6.0.2
 pwsh -File .github\tests\test-deployment-steps.ps1
 ```
 
-The PowerShell test executes the workflow deployment scripts with Azure CLI,
-Core Tools, npm, and SWA deployment mocked; it never deploys to Azure.
+The PowerShell test checks opt-in orchestration and template reuse on both
+platforms and executes the GitHub and shared ADO application deployment scripts
+with Azure CLI, Core Tools, npm, and SWA deployment mocked; it never deploys to Azure.
 
 ## Azure DevOps pipeline installation
 
@@ -231,8 +237,23 @@ returns a nonzero exit code.
 
 Create a separate pipeline using `/.ado/deploy-infrastructure.yml` to provision or
 update infrastructure without building or publishing either Function App or the
-frontend. It is manually queued, has no dependency on the application Build
-stage or artifacts. Configure the service connection, resource group name,
+frontend by leaving `deployApplications` disabled (the default). It is manually
+queued and has no dependency on application Build stages or artifacts.
+To build and publish all three applications in the same run, enable **Build and
+deploy all three applications after infrastructure succeeds** when queuing it.
+This adds an `Applications` stage that depends on successful completion of the
+entire `Infrastructure` stage, including sample-data upload, Foundry access, and
+output publication. The three application jobs run in parallel using the same
+source revision and environment variables as infrastructure. They reuse the
+[Function job template](../.ado/templates/function-app-job.yml) and
+[frontend job template](../.ado/templates/frontend-job.yml) used by the standalone
+application pipelines. No extra pipeline IDs, REST calls, or queue permissions
+are required; authorize the infrastructure pipeline's service connection for
+application publishing as well. A failed or cancelled infrastructure stage
+prevents the application stage from running. Application failures fail the run
+but do not roll back infrastructure or other successful deployments.
+
+Configure the service connection, resource group name,
 environment name, location, Foundry project endpoint, and `foundryAccount` in
 [`demo-variables.yml`](../.ado/Environment/demo-variables.yml).
 
@@ -240,7 +261,9 @@ Authorize the new pipeline to use the service connection. The same Azure
 infrastructure provisioning permissions and existing Foundry project, model, and agent prerequisites
 apply. The infrastructure-only agent needs PowerShell 7, Azure CLI, and access
 to Azure management, storage, and the Bicep CLI download; Node and Python builds
-are not required.
+are not required unless `deployApplications` is enabled. With it enabled, the
+application jobs also need Node.js 22, Python 3.11, npm/PyPI access, and Azure
+Functions Core Tools download and application deployment endpoint access.
 The service connection also needs **Storage Blob Data Contributor** on the
 target storage account (or inherited from its resource group/subscription) and
 permission to create role assignments on the existing Foundry account.

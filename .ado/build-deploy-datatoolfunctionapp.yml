@@ -30,36 +30,9 @@ pool:
 stages:
   - stage: Build
     jobs:
-      - job: DeployDataToolFunctionApp
-        steps:
-          - task: UsePythonVersion@0
-            displayName: Use Python 3.11
-            inputs:
-              versionSpec: '3.11'
-          - task: NodeTool@0
-            displayName: Use Node.js 22
-            inputs:
-              versionSpec: '22.x'
-          - script: |
-              set -e
-              npm install --global azure-functions-core-tools@4
-              func --version
-            displayName: Install Azure Functions Core Tools v4
-          - task: AzureCLI@2
-            displayName: Deploy Data Tool Function App
-            inputs:
-              azureSubscription: ${{ variables.azureServiceConnection }}
-              scriptType: pscore
-              scriptLocation: inlineScript
-              workingDirectory: $(Build.SourcesDirectory)/functions/data_tool_api
-              inlineScript: |
-                $ErrorActionPreference = 'Stop'
-                $dataAppName = az deployment group show `
-                  --resource-group ${{ variables.resourceGroupName }} `
-                  --name main `
-                  --query "properties.outputs.dataFunctionAppName.value" -o tsv
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve the deployed Data Tool Function App name.' }
-                if ([string]::IsNullOrWhiteSpace($dataAppName)) { throw 'Deployment main did not return dataFunctionAppName.' }
-
-                func azure functionapp publish $dataAppName --python
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the Data Tool Function App.' }
+      - template: steps/function-app-job.yml
+        parameters:
+          jobName: DeployDataToolFunctionApp
+          displayName: Deploy Data Tool Function App
+          workingDirectory: functions/data_tool_api
+          outputName: dataFunctionAppName

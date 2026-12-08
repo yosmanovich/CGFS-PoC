@@ -30,36 +30,9 @@ pool:
 stages:
   - stage: Build
     jobs:
-      - job: DeployChatFunctionApp
-        steps:
-          - task: UsePythonVersion@0
-            displayName: Use Python 3.11
-            inputs:
-              versionSpec: '3.11'
-          - task: NodeTool@0
-            displayName: Use Node.js 22
-            inputs:
-              versionSpec: '22.x'
-          - script: |
-              set -e
-              npm install --global azure-functions-core-tools@4
-              func --version
-            displayName: Install Azure Functions Core Tools v4
-          - task: AzureCLI@2
-            displayName: Deploy Chat Function App
-            inputs:
-              azureSubscription: ${{ variables.azureServiceConnection }}
-              scriptType: pscore
-              scriptLocation: inlineScript
-              workingDirectory: $(Build.SourcesDirectory)/functions/chat_api
-              inlineScript: |
-                $ErrorActionPreference = 'Stop'
-                $chatAppName = az deployment group show `
-                  --resource-group ${{ variables.resourceGroupName }} `
-                  --name main `
-                  --query "properties.outputs.chatFunctionAppName.value" -o tsv
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to retrieve the deployed Chat Function App name.' }
-                if ([string]::IsNullOrWhiteSpace($chatAppName)) { throw 'Deployment main did not return chatFunctionAppName.' }
-
-                func azure functionapp publish $chatAppName --python
-                if ($LASTEXITCODE -ne 0) { throw 'Failed to publish the Chat Function App.' }
+      - template: steps/function-app-job.yml
+        parameters:
+          jobName: DeployChatFunctionApp
+          displayName: Deploy Chat Function App
+          workingDirectory: functions/chat_api
+          outputName: chatFunctionAppName

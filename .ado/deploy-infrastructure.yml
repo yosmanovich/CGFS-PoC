@@ -7,6 +7,10 @@ parameters:
     default: demo
     values:
       - demo
+  - name: deployApplications
+    displayName: Build and deploy all three applications after infrastructure succeeds
+    type: boolean
+    default: false
 
 variables:
 - template: 'Environment/${{ parameters.environmentName }}-variables.yml'
@@ -17,7 +21,7 @@ pool:
 
 stages:
   - stage: Infrastructure
-    displayName: Deploy infrastructure only
+    displayName: Deploy infrastructure
     jobs:
       - job: DeployInfrastructure
         timeoutInMinutes: 60
@@ -184,9 +188,31 @@ stages:
                 }
                 $outputs[$name] = [string]$property.Value.value
               }
-              New-Item -ItemType Directory -Path (Split-Path -Parent $(deploymentOutputs) -Force | Out-Null
+              New-Item -ItemType Directory -Path (Split-Path -Parent "$(deploymentOutputs)") -Force | Out-Null
               $outputs | ConvertTo-Json | Set-Content -LiteralPath $(deploymentOutputs) -Encoding utf8
 
         - publish: $(deploymentOutputs)
           artifact: infrastructure
           displayName: Retain sanitized infrastructure deployment outputs
+
+  - ${{ if eq(parameters.deployApplications, true) }}:
+    - stage: Applications
+      displayName: Build and deploy applications
+      dependsOn: Infrastructure
+      condition: succeeded()
+      jobs:
+        - template: steps/function-app-job.yml
+          parameters:
+            jobName: DeployChatFunctionApp
+            displayName: Deploy Chat Function App
+            workingDirectory: functions/chat_api
+            outputName: chatFunctionAppName
+
+        - template: steps/function-app-job.yml
+          parameters:
+            jobName: DeployDataToolFunctionApp
+            displayName: Deploy Data Tool Function App
+            workingDirectory: functions/data_tool_api
+            outputName: dataFunctionAppName
+
+        - template: steps/frontend-job.yml

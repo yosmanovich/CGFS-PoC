@@ -1,0 +1,47 @@
+jobs:
+  - job: DeployFrontend
+    steps:
+      - task: NodeTool@0
+        displayName: Use Node.js 22
+        inputs:
+          versionSpec: '22.x'
+      - task: AzureCLI@2
+        displayName: Build and deploy frontend
+        inputs:
+          azureSubscription: ${{ variables.azureServiceConnection }}
+          scriptType: pscore
+          scriptLocation: inlineScript
+          workingDirectory: $(Build.SourcesDirectory)/frontend
+          inlineScript: |
+            $ErrorActionPreference = 'Stop'
+            $chatApiUrl = az deployment group show `
+              --resource-group "${{ variables.resourceGroupName }}" `
+              --name main `
+              --query "properties.outputs.chatApiUrl.value" -o tsv
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($chatApiUrl)) { throw 'Failed to retrieve the deployed Chat API URL.' }
+            $env:VITE_CHAT_API_URL = "$chatApiUrl/api/chat"
+            $env:VITE_CHAT_ATTACHMENTS_URL = "$chatApiUrl/api/chat/attachments"
+            npm ci
+            if ($LASTEXITCODE -ne 0) { throw 'Frontend dependency installation failed.' }
+            npm run build
+            if ($LASTEXITCODE -ne 0) { throw 'Frontend build failed.' }
+            Copy-Item -LiteralPath staticwebapp.config.json -Destination dist
+            $swaName = az deployment group show `
+              --resource-group "${{ variables.resourceGroupName }}" `
+              --name main `
+              --query "properties.outputs.staticWebAppName.value" -o tsv
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($swaName)) { throw 'Failed to retrieve the Static Web App name.' }
+            $swaToken = az staticwebapp secrets list `
+              --name $swaName `
+              --resource-group "${{ variables.resourceGroupName }}" `
+              --query "properties.apiKey" -o tsv
+            if ($LASTEXITCODE -ne 0 -or [string]::IsNullOrWhiteSpace($swaToken)) { throw 'Failed to retrieve the Static Web App deployment token.' }
+            Write-Host "##vso[task.setsecret]$swaToken"
+            $env:SWA_CLI_DEPLOYMENT_TOKEN = $swaToken
+            try {
+              npx --yes @azure/static-web-apps-cli@2.0.7 deploy dist --env production
+              if ($LASTEXITCODE -ne 0) { throw 'Frontend deployment failed.' }
+            } finally {
+              Remove-Item Env:\SWA_CLI_DEPLOYMENT_TOKEN
+              $swaToken = $null
+            }

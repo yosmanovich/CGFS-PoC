@@ -9,6 +9,10 @@ on:
         options: [demo]
         default: demo
         required: true
+      deployApplications:
+        description: Build and deploy all three applications after infrastructure succeeds
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -159,3 +163,33 @@ jobs:
           name: infrastructure
           path: ${{ runner.temp }}/infrastructure/deployment.json
           if-no-files-found: error
+
+  deploy-chat:
+    needs: deploy
+    if: inputs.deployApplications
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build-deploy-chatfunctionapp.yml
+    with:
+      environmentName: ${{ inputs.environmentName }}
+
+  deploy-data-tool:
+    needs: deploy
+    if: inputs.deployApplications
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build-deploy-datatoolfunctionapp.yml
+    with:
+      environmentName: ${{ inputs.environmentName }}
+
+  deploy-frontend:
+    needs: deploy
+    if: inputs.deployApplications
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/build-deploy-frontend.yml
+    with:
+      environmentName: ${{ inputs.environmentName }}

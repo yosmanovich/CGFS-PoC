@@ -11,8 +11,9 @@ Azure chat MVP monorepo with:
 For a customer-run Azure DevOps installation, import
 [`azure-pipelines.yml`](azure-pipelines.yml) and follow the
 [pipeline setup instructions](docs/INSTALL.md#azure-devops-pipeline-installation).
-For infrastructure without application builds or publishing, use
-[`deploy-infrastructure.yml`](deploy-infrastructure.yml) and the
+For infrastructure with optional application builds and publishing, use the
+[ADO infrastructure pipeline](.ado/deploy-infrastructure.yml) or
+[GitHub infrastructure workflow](.github/workflows/deploy-infrastructure.yml) and the
 [infrastructure-only instructions](docs/INSTALL.md#infrastructure-only-pipeline).
 
 ## Repo Structure
@@ -231,6 +232,28 @@ starting a new pipeline/workflow run. For full deployment sequencing, see the
 References:
 [ADO manual workload identity setup](https://learn.microsoft.com/en-us/azure/devops/pipelines/release/configure-workload-identity?view=azure-devops)
 and [GitHub OIDC with Azure](https://learn.microsoft.com/en-us/azure/developer/github/connect-from-azure-openid-connect).
+
+### 7) Optionally build and deploy applications after infrastructure
+
+Both infrastructure entry points expose a boolean `deployApplications` option,
+disabled by default:
+
+- **ADO:** Queue the [infrastructure pipeline](.ado/deploy-infrastructure.yml),
+  choose `environmentName`, and enable **Build and deploy all three applications
+  after infrastructure succeeds**.
+- **GitHub:** Open **Actions > Deploy infrastructure > Run workflow**, choose
+  the environment, and enable the same option.
+
+When enabled, the Chat Function, Data Tool Function, and frontend build-and-deploy
+jobs run in parallel only after the entire infrastructure job/stage succeeds.
+They use the same source revision, environment settings, and deployment logic
+as the standalone application pipelines/workflows. An infrastructure failure
+or cancellation prevents all three from running; application failures fail the
+overall run without rolling back infrastructure or other successful deployments.
+Environment approvals and service-connection permissions still apply.
+
+Leave the option disabled for infrastructure-only deployment. The standalone
+application pipelines/workflows remain available for independent deployments.
 
 ## Quick Start
 
