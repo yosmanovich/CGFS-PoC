@@ -121,6 +121,16 @@ After setup, installation requires only queuing the pipeline and satisfying any
 customer-managed ADO approvals. No separate role-grant, upload, publish, or CORS
 commands are needed when prerequisites are met.
 
+### Standalone Data Tool Function deployment
+
+The [Data Tool Function pipeline](../.ado/build-deploy-datatoolfunctionapp.yml)
+requires a successful infrastructure deployment named `main`. It selects Python
+3.11 and Node.js 22, installs Azure Functions Core Tools v4 (`func`) using npm,
+and verifies the CLI is available before publishing. The hosted agent needs
+access to npm and the Core Tools download endpoints in addition to Azure.
+The deployment step fails if the Function App output is missing or publishing
+returns a nonzero exit code.
+
 ### Infrastructure-only pipeline
 
 Create a separate pipeline using `/.ado/deploy-infrastructure.yml` to provision or
