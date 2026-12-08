@@ -1,5 +1,5 @@
 # Non-secret settings loaded by GitHub Actions workflows.
-# Configure Azure OIDC identity IDs in GitHub environment Variables, not here.
+# Azure OIDC identity IDs are non-secret; never add credentials here.
 env:
   RESOURCE_GROUP: rg-cgfs-demo
   AZURE_LOCATION: 'West US 2'

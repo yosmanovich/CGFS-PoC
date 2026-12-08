@@ -57,9 +57,40 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: ./.github/actions/load-environment
+      - uses: actions/setup-python@v5
         with:
-          environment-name: ${{ inputs.environmentName || 'demo' }}
+          python-version: '3.11'
+      - name: Install YAML parser
+        shell: bash
+        run: python -m pip install PyYAML==6.0.2
+      - name: Load environment settings
+        shell: python
+        env:
+          DEPLOY_ENVIRONMENT: ${{ inputs.environmentName || 'demo' }}
+        run: |
+          import os
+          import pathlib
+          import re
+          import yaml
+
+          environment = os.environ["DEPLOY_ENVIRONMENT"]
+          if not re.fullmatch(r"[a-zA-Z0-9_-]+", environment):
+              raise ValueError("Invalid deployment environment name")
+          path = pathlib.Path(".github") / "Environments" / f"{environment}-variables.yml"
+          settings = yaml.safe_load(path.read_text(encoding="utf-8"))["env"]
+          if not isinstance(settings, dict) or not settings:
+              raise ValueError("Environment settings must be a non-empty mapping")
+          lines = [f"DEPLOY_ENVIRONMENT={environment}\n"]
+          for name, value in settings.items():
+              if not isinstance(name, str) or not re.fullmatch(r"[A-Z_][A-Z0-9_]*", name):
+                  raise ValueError(f"Invalid environment variable name: {name!r}")
+              if name.startswith(("GITHUB_", "RUNNER_")) or name in ("NODE_OPTIONS", "DEPLOY_ENVIRONMENT"):
+                  raise ValueError(f"Reserved environment variable name: {name}")
+              if not isinstance(value, str) or any(c in value for c in "\r\n\0"):
+                  raise ValueError(f"Environment variable {name} must be a single-line string")
+              lines.append(f"{name}={value}\n")
+          with open(os.environ["GITHUB_ENV"], "a", encoding="utf-8") as output:
+              output.writelines(lines)
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -69,9 +100,9 @@ jobs:
           func --version
       - uses: azure/login@v2
         with:
-          client-id: $env:AZURE_CLIENT_ID 
-          tenant-id: $env:AZURE_TENANT_ID
-          subscription-id: $env:AZURE_SUBSCRIPTION_ID
+          client-id: ${{ env.AZURE_CLIENT_ID }}
+          tenant-id: ${{ env.AZURE_TENANT_ID }}
+          subscription-id: ${{ env.AZURE_SUBSCRIPTION_ID }}
       - name: Deploy Data Tool Function App
         shell: pwsh
         working-directory: functions/data_tool_api

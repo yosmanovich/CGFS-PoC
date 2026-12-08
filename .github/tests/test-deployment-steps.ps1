@@ -12,6 +12,12 @@ steps = []
 for path in sorted(pathlib.Path(sys.argv[1]).glob("*.yml")):
     workflow = yaml.safe_load(path.read_text())
     job = workflow["jobs"]["deploy"]
+    assert not any(step.get("uses") == "./.github/actions/load-environment" for step in job["steps"]), f"{path}: removed action is still referenced"
+    loader_index = next(i for i, step in enumerate(job["steps"]) if step.get("name") == "Load environment settings")
+    login_index = next(i for i, step in enumerate(job["steps"]) if step.get("uses") == "azure/login@v2")
+    assert loader_index < login_index, f"{path}: settings must be loaded before Azure login"
+    for argument, variable in (("client-id", "AZURE_CLIENT_ID"), ("tenant-id", "AZURE_TENANT_ID"), ("subscription-id", "AZURE_SUBSCRIPTION_ID")):
+        assert job["steps"][login_index]["with"][argument] == "${{ env." + variable + " }}", f"{path}: {argument} must use the loaded environment"
     default_shell = job.get("defaults", {}).get("run", {}).get("shell")
     for step in job["steps"]:
         if "run" in step and step.get("shell", default_shell) == "pwsh":

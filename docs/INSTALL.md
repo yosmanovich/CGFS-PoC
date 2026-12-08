@@ -50,7 +50,8 @@ GitHub PR filters target `main`/`develop` and the relevant component paths.
    branches to trusted branches (for example `main` and `develop`) and configure
    required reviewers where appropriate. Anyone allowed to modify trusted
    deployment workflow code can exercise the configured identity's permissions.
-2. In that environment's **Variables**, define:
+2. In [the GitHub environment YAML](../.github/Environments/demo-variables.yml),
+   define the following non-secret OIDC identity IDs:
    - `AZURE_CLIENT_ID`: application/client ID of the deployment service principal.
    - `AZURE_TENANT_ID`: Microsoft Entra tenant ID.
    - `AZURE_SUBSCRIPTION_ID`: target Azure subscription ID.
@@ -68,11 +69,10 @@ GitHub PR filters target `main`/`develop` and the relevant component paths.
    workflows additionally need Function publishing and Static Web App token
    retrieval permissions. Permissions are not bootstrapped by these workflows.
 5. Review [the GitHub environment YAML](../.github/Environments/demo-variables.yml).
-   The [Chat Function workflow](../.github/workflows/build-deploy-chatfunctionapp.yml)
-   loads the uppercase keys in its `env:` mapping inline using PyYAML and writes
+   All [GitHub workflows](../.github/workflows)
+   load the uppercase keys in its `env:` mapping inline using PyYAML and write
    them to `GITHUB_ENV` for subsequent steps. Values must be single-line strings.
-   The other workflows still reference the removed configuration action and must
-   be migrated before running them. Settings include resource group, Azure location,
+   No local configuration action is required. Settings include resource group, Azure location,
    Foundry settings, and custom role names. This is separate from the ADO
    `variables:` configuration; no ADO service connection or agent-pool setting is
    used. GitHub jobs select `ubuntu-24.04` in each workflow's `runs-on` setting.
@@ -100,7 +100,7 @@ Infrastructure remains manual and is never deployed by a PR.
 
 To add another environment, add `.github/Environments/<environment>-variables.yml`, add
 the choice to each workflow's manual input, and create the matching protected
-GitHub environment, variables, and federated credential.
+GitHub environment and federated credential.
 
 Deployment-step tests require Python with PyYAML:
 
